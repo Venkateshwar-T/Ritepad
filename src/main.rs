@@ -1,5 +1,6 @@
 mod buffer;
 mod parser;
+mod theme;
 
 use gpui::prelude::*;
 use gpui::*;
