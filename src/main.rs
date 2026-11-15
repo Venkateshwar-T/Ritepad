@@ -1,3 +1,4 @@
+mod buffer;
 mod parser;
 
 use gpui::prelude::*;
