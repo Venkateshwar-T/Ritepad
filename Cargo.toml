@@ -1,0 +1,15 @@
+[package]
+name = "md-notepad"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+gpui = "0.2.2"
+pulldown-cmark = "0.13.3"
+rfd = "0.17.2"
+genpdf = "0.2.0"
+anyhow = "1.0"
+
+# IMPORTANT: GPUI debug builds are slow without opt-level on dependencies
+[profile.dev.package."*"]
+opt-level = 2
