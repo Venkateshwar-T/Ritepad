@@ -25,11 +25,6 @@ impl EditorBuffer {
         }
     }
 
-    /// Converts the buffer back into a single newline-delimited string.
-    pub fn to_string(&self) -> String {
-        self.lines.join("\n")
-    }
-
     /// Returns the character count of a given line.
     #[inline]
     pub fn line_char_count(&self, row: usize) -> usize {
@@ -242,6 +237,12 @@ impl EditorBuffer {
     /// Calculates total characters in the buffer.
     pub fn char_count(&self) -> usize {
         self.lines.iter().map(|line| line.chars().count()).sum()
+    }
+}
+
+impl std::fmt::Display for EditorBuffer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.lines.join("\n"))
     }
 }
 
