@@ -170,6 +170,8 @@ impl NotepadApp {
                     .text_sm()
                     .child(code),
                 InlineSpan::Bold(text) => div().font_weight(FontWeight::BOLD).child(text),
+                InlineSpan::Italic(text) => div().italic().child(text),
+                InlineSpan::Strikethrough(text) => div().line_through().child(text),
             }))
     }
 
@@ -236,6 +238,31 @@ impl NotepadApp {
                     .border_b_1()
                     .border_x_1()
                     .border_color(p.border),
+                BlockKind::TaskList(checked, spans) => div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .py_0p5()
+                    .child(div().child(if checked { "☑" } else { "☐" }))
+                    .child(self.render_inline_spans(spans)),
+                BlockKind::BulletList(spans) => div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .py_0p5()
+                    .child(div().text_color(p.text_muted).child("•"))
+                    .child(self.render_inline_spans(spans)),
+                BlockKind::NumberedList(num, spans) => div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .py_0p5()
+                    .child(div().text_color(p.text_muted).child(format!("{}.", num)))
+                    .child(self.render_inline_spans(spans)),
+                BlockKind::HorizontalRule => div()
+                    .my_2()
+                    .h(px(1.0))
+                    .bg(p.border),
                 BlockKind::Paragraph(spans) => div().py_0p5().child(self.render_inline_spans(spans)),
             }))
     }
