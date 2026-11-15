@@ -11,10 +11,11 @@ pub struct EditorBuffer {
 impl EditorBuffer {
     /// Creates a new buffer from initial text. Guarantees at least one line exists.
     pub fn new(text: &str) -> Self {
-        let lines: Vec<String> = if text.is_empty() {
+        let clean = text.replace("\r\n", "\n").replace('\r', "\n");
+        let lines: Vec<String> = if clean.is_empty() {
             vec![String::new()]
         } else {
-            text.split('\n').map(String::from).collect()
+            clean.split('\n').map(String::from).collect()
         };
 
         Self {
@@ -122,7 +123,7 @@ impl EditorBuffer {
         }
 
         let current_line = &self.lines[self.cursor_row];
-        let (prefix, is_empty_marker) = detect_list_continuation(current_line);
+        let (raw_prefix, is_empty_marker) = detect_list_continuation(current_line);
 
         // If the line only contains the list prefix without text, clear the marker
         if is_empty_marker {
@@ -131,6 +132,13 @@ impl EditorBuffer {
             self.preferred_col = 0;
             return;
         }
+
+        // Only continue prefix if the split occurs at or after the prefix
+        let prefix = if self.cursor_col >= raw_prefix.chars().count() {
+            raw_prefix
+        } else {
+            String::new()
+        };
 
         // Split current line at cursor_col
         let byte_offset = current_line
@@ -248,7 +256,7 @@ impl std::fmt::Display for EditorBuffer {
 
 /// Helper to detect markdown list or blockquote continuation on Enter.
 fn detect_list_continuation(line: &str) -> (String, bool) {
-    if let Some(rest) = line.strip_prefix("- [ ] ").or_else(|| line.strip_prefix("- [x] ")) {
+    if let Some(rest) = line.strip_prefix("- [ ] ").or_else(|| line.strip_prefix("- [x] ")).or_else(|| line.strip_prefix("- [X] ")) {
         return ("- [ ] ".to_string(), rest.trim().is_empty());
     }
     if let Some(rest) = line.strip_prefix("- ") {
@@ -342,6 +350,30 @@ mod tests {
         assert_eq!(buf.lines.len(), 2);
         assert_eq!(buf.lines[1], "");
         assert_eq!(buf.cursor_col, 0);
+    }
+
+    #[test]
+    fn test_new_line_at_start_of_list_marker_does_not_duplicate_prefix() {
+        let mut buf = EditorBuffer::new("- [ ] task item");
+        buf.set_cursor(0, 0);
+        buf.new_line();
+        assert_eq!(buf.lines.len(), 2);
+        assert_eq!(buf.lines[0], "");
+        assert_eq!(buf.lines[1], "- [ ] task item");
+    }
+
+    #[test]
+    fn test_crlf_normalization() {
+        let buf = EditorBuffer::new("hello\r\nworld\r\n!");
+        assert_eq!(buf.lines, vec!["hello", "world", "!"]);
+    }
+
+    #[test]
+    fn test_uppercase_task_marker_continuation() {
+        let mut buf = EditorBuffer::new("- [X] done");
+        buf.set_cursor(0, 10);
+        buf.new_line();
+        assert_eq!(buf.lines[1], "- [ ] ");
     }
 
     #[test]

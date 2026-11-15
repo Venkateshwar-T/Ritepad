@@ -84,6 +84,21 @@ fn main() {\n    println!(\"Enjoy writing with Marklet!\");\n}\n\
         let key = event.keystroke.key.as_str();
         let modifiers = &event.keystroke.modifiers;
 
+        // Escape dismisses any open modals or menus
+        if key == "escape" {
+            if self.active_modal != ActiveModal::None || self.active_menu != ActiveMenu::None {
+                self.active_modal = ActiveModal::None;
+                self.active_menu = ActiveMenu::None;
+                cx.notify();
+            }
+            return;
+        }
+
+        // Modal blocks document typing
+        if self.active_modal != ActiveModal::None {
+            return;
+        }
+
         // Handle keyboard shortcuts (Ctrl/Cmd)
         if modifiers.control || modifiers.platform {
             match key {
@@ -156,10 +171,9 @@ fn main() {\n    println!(\"Enjoy writing with Marklet!\");\n}\n\
                 if let Some(ch) = &event.keystroke.key_char {
                     self.buffer.insert_str(ch);
                     cx.notify();
-                } else if key.len() == 1 {
-                    let mut c = key.chars().next().unwrap();
+                } else if let Some(mut c) = key.chars().next().filter(|_| key.chars().count() == 1) {
                     if modifiers.shift {
-                        c = c.to_ascii_uppercase();
+                        c = c.to_uppercase().next().unwrap_or(c);
                     }
                     self.buffer.insert_char(c);
                     cx.notify();
@@ -173,13 +187,18 @@ fn main() {\n    println!(\"Enjoy writing with Marklet!\");\n}\n\
             .add_filter("Markdown", &["md", "markdown", "txt"])
             .pick_file()
         {
-            if let Ok(content) = std::fs::read_to_string(&path) {
-                self.buffer = EditorBuffer::new(&content);
-                self.current_file = Some(path.clone());
-                self.status_message = Some(format!("Opened {}", path.display()));
-                self.active_menu = ActiveMenu::None;
-                cx.notify();
+            match std::fs::read_to_string(&path) {
+                Ok(content) => {
+                    self.buffer = EditorBuffer::new(&content);
+                    self.current_file = Some(path.clone());
+                    self.status_message = Some(format!("Opened {}", path.display()));
+                }
+                Err(e) => {
+                    self.status_message = Some(format!("Error opening file: {}", e));
+                }
             }
+            self.active_menu = ActiveMenu::None;
+            cx.notify();
         }
     }
 
@@ -193,12 +212,17 @@ fn main() {\n    println!(\"Enjoy writing with Marklet!\");\n}\n\
         };
 
         if let Some(target_path) = path {
-            if std::fs::write(&target_path, self.buffer.to_string()).is_ok() {
-                self.current_file = Some(target_path.clone());
-                self.status_message = Some(format!("Saved {}", target_path.display()));
-                self.active_menu = ActiveMenu::None;
-                cx.notify();
+            match std::fs::write(&target_path, self.buffer.to_string()) {
+                Ok(_) => {
+                    self.current_file = Some(target_path.clone());
+                    self.status_message = Some(format!("Saved {}", target_path.display()));
+                }
+                Err(e) => {
+                    self.status_message = Some(format!("Error saving file: {}", e));
+                }
             }
+            self.active_menu = ActiveMenu::None;
+            cx.notify();
         }
     }
 
@@ -223,11 +247,16 @@ fn main() {\n    println!(\"Enjoy writing with Marklet!\");\n}\n\
             pulldown_cmark::html::push_html(&mut html_output, parser);
             html_output.push_str("\n</body>\n</html>");
 
-            if std::fs::write(&path, html_output).is_ok() {
-                self.status_message = Some(format!("Exported HTML to {}", path.display()));
-                self.active_menu = ActiveMenu::None;
-                cx.notify();
+            match std::fs::write(&path, html_output) {
+                Ok(_) => {
+                    self.status_message = Some(format!("Exported HTML to {}", path.display()));
+                }
+                Err(e) => {
+                    self.status_message = Some(format!("Error exporting HTML: {}", e));
+                }
             }
+            self.active_menu = ActiveMenu::None;
+            cx.notify();
         }
     }
 
@@ -266,6 +295,11 @@ fn main() {\n    println!(\"Enjoy writing with Marklet!\");\n}\n\
 
         for (row_idx, line) in self.buffer.lines.iter().enumerate() {
             let is_active = row_idx == cursor_row;
+            let is_fence_delimiter = line.starts_with("```");
+
+            if is_fence_delimiter {
+                in_code_fence = !in_code_fence;
+            }
 
             if is_active {
                 // ACTIVE LINE: Reveal raw syntax with accurate cursor caret!
@@ -307,9 +341,8 @@ fn main() {\n    println!(\"Enjoy writing with Marklet!\");\n}\n\
             }
 
             // Code fence tracking across lines
-            if line.starts_with("```") {
-                if !in_code_fence {
-                    in_code_fence = true;
+            if is_fence_delimiter {
+                if in_code_fence {
                     let lang = line.trim_start_matches('`').trim().to_string();
                     let el = div()
                         .id(ElementId::NamedInteger("fence-start".into(), row_idx as u64))
@@ -331,7 +364,6 @@ fn main() {\n    println!(\"Enjoy writing with Marklet!\");\n}\n\
                         .child(if lang.is_empty() { "code".to_string() } else { lang });
                     elements.push(el.into_any_element());
                 } else {
-                    in_code_fence = false;
                     let el = div()
                         .id(ElementId::NamedInteger("fence-end".into(), row_idx as u64))
                         .mb_2()
