@@ -69,6 +69,17 @@ jobs:
       - name: Setup NSIS
         uses: nsis-dev/setup-nsis@v1
 
+      - name: Locate Windows SDK FXC Shader Compiler
+        shell: pwsh
+        run: |
+          $fxc = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin" -Filter "fxc.exe" -Recurse -ErrorAction SilentlyContinue |
+            Where-Object { $_.FullName -match '\\x64\\fxc\.exe$' } |
+            Sort-Object FullName -Descending |
+            Select-Object -First 1
+          if (-not $fxc) { throw "fxc.exe not found in Windows Kits 10 SDK" }
+          Write-Host "Using FXC compiler: $($fxc.FullName)"
+          "GPUI_FXC_PATH=$($fxc.FullName)" >> $env:GITHUB_ENV
+
       - name: Build Windows Release Executable
         shell: pwsh
         run: cargo build --release --locked --target x86_64-pc-windows-msvc --bin Ritepad

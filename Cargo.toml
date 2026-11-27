@@ -55,11 +55,3 @@ codegen-units = 1
 panic = "abort"
 strip = "symbols"
 
-# gpui-pre-windows relies on `cfg(debug_assertions)` to load runtime HLSL shaders
-# instead of requiring fxc.exe from the Windows SDK at build time.
-[profile.release.package.gpui-pre-windows]
-debug-assertions = true
-
-[profile.release.build-override]
-debug-assertions = true
-
