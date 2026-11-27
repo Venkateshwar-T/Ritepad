@@ -42,8 +42,10 @@ VIAddVersionKey "LegalCopyright" "MIT License"
 Section "${APP_NAME}" SecMain
   SectionIn RO
 
-  ; Ensure any running instance exits cleanly before overwriting executable
-  ExecWait 'taskkill /F /IM "${EXE_NAME}"'
+  ; Ensure any running instance exits cleanly without flashing a console window
+  nsExec::ExecToStack 'taskkill /F /IM "${EXE_NAME}"'
+  Pop $0
+  Pop $1
   Sleep 450
 
   SetOutPath "$INSTDIR"
@@ -75,7 +77,9 @@ Function .onInstSuccess
 FunctionEnd
 
 Section "Uninstall"
-  ExecWait 'taskkill /F /IM "${EXE_NAME}"'
+  nsExec::ExecToStack 'taskkill /F /IM "${EXE_NAME}"'
+  Pop $0
+  Pop $1
   Sleep 450
 
   Delete "$INSTDIR\${EXE_NAME}"
