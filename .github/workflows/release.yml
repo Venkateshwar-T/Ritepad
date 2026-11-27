@@ -1,4 +1,5 @@
 name: Cross-Platform Release
+run-name: "Release ${{ github.event.inputs.tag_name || github.ref_name }}"
 
 on:
   push:
