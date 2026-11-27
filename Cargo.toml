@@ -1,15 +1,65 @@
 [package]
-name = "md-notepad"
+name = "ritepad"
 version = "0.1.0"
-edition = "2021"
+edition = "2024"
+description = "Lightweight, modern Markdown, JSON and code editor built with Rust and GPUI"
+license = "MIT"
+readme = "README.md"
+repository = "https://github.com/Venkateshwar-T/Ritepad"
+
+[lib]
+name = "ritepad"
+path = "src/lib.rs"
+
+[[bin]]
+name = "Ritepad"
+path = "src/main.rs"
 
 [dependencies]
-gpui = "0.2.2"
-pulldown-cmark = "0.13.3"
-rfd = "0.17.2"
-genpdf = "0.2.0"
-anyhow = "1.0"
+gpui = { package = "gpui-pre", version = "=0.3.9" }
+gpui_platform = { package = "gpui-pre-platform", version = "=0.3.9", features = ["font-kit", "runtime_shaders"] }
+unicode-segmentation = "1.12"
+rfd = "0.15"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = { version = "1.0", features = ["preserve_order"] }
+regex = "1.10"
+anyhow = "1"
+cssparser = "0.38"
+futures = "0.3"
+pulldown-cmark = "0.13"
+reqwest = { version = "0.13", default-features = false, features = ["blocking", "default-tls", "gzip"] }
+sha2 = "0.10.9"
 
-# IMPORTANT: GPUI debug builds are slow without opt-level on dependencies
+[target.'cfg(target_os = "linux")'.dependencies]
+gpui_platform = { package = "gpui-pre-platform", version = "=0.3.9", features = ["wayland", "x11"] }
+
+[target.'cfg(windows)'.dependencies]
+raw-window-handle = "0.6"
+windows-sys = { version = "0.59", features = [
+    "Win32_Foundation",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+    "Win32_System_LibraryLoader",
+] }
+
+[target.'cfg(windows)'.build-dependencies]
+embed-resource = "3"
+
 [profile.dev.package."*"]
 opt-level = 2
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+panic = "abort"
+strip = "symbols"
+
+# gpui-pre-windows relies on `cfg(debug_assertions)` to load runtime HLSL shaders
+# instead of requiring fxc.exe from the Windows SDK at build time.
+[profile.release.package.gpui-pre-windows]
+debug-assertions = true
+
+[profile.release.build-override]
+debug-assertions = true
+

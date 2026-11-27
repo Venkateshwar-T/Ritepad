@@ -1,0 +1,310 @@
+name: Cross-Platform Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag_name:
+        description: 'Release Tag (e.g. v0.1.0)'
+        required: false
+        default: 'v0.1.0'
+
+permissions:
+  contents: write
+
+jobs:
+  prepare:
+    name: Prepare Release Metadata
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      clean_tag: ${{ steps.meta.outputs.clean_tag }}
+      version_xyz: ${{ steps.meta.outputs.version_xyz }}
+      display_name: ${{ steps.meta.outputs.display_name }}
+      prerelease: ${{ steps.meta.outputs.prerelease }}
+    steps:
+      - name: Determine Release Tag & Display Name
+        id: meta
+        shell: pwsh
+        run: |
+          if ($env:GITHUB_REF_TYPE -eq "tag") {
+            $tag = $env:GITHUB_REF_NAME
+          } else {
+            $tag = "${{ github.event.inputs.tag_name }}"
+            if (-not $tag) { $tag = "v0.1.0" }
+          }
+          $clean_tag = $tag -replace '-(critical|blocking|force)$', '' -replace '\+(critical|blocking)$', ''
+          $no_v = $clean_tag -replace '^[vV]', ''
+          if ($no_v -match '^(\d+\.\d+\.\d+)') {
+            $version_xyz = $Matches[1]
+          } else {
+            $version_xyz = "0.1.0"
+          }
+          $is_pre = ($clean_tag -match '-(alpha|beta|rc)').ToString().ToLower()
+          echo "tag=$tag" >> $env:GITHUB_OUTPUT
+          echo "clean_tag=$clean_tag" >> $env:GITHUB_OUTPUT
+          echo "version_xyz=$version_xyz" >> $env:GITHUB_OUTPUT
+          echo "display_name=Ritepad $clean_tag" >> $env:GITHUB_OUTPUT
+          echo "prerelease=$is_pre" >> $env:GITHUB_OUTPUT
+
+  build-windows:
+    name: Build Windows Installer (x86_64)
+    needs: prepare
+    runs-on: windows-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Rust Toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Cache Cargo Build
+        uses: Swatinem/rust-cache@v2
+
+      - name: Setup NSIS
+        uses: nsis-dev/setup-nsis@v1
+
+      - name: Build Windows Release Executable
+        shell: pwsh
+        run: cargo build --release --locked --target x86_64-pc-windows-msvc --bin Ritepad
+
+      - name: Verify Release Executable
+        shell: pwsh
+        run: |
+          $exe = "target\x86_64-pc-windows-msvc\release\Ritepad.exe"
+          if (-not (Test-Path $exe)) { throw "Missing release executable at $exe" }
+          $item = Get-Item $exe
+          if ($item.Length -le 0) { throw "Release executable is empty!" }
+          $item | Select-Object Name, Length
+
+      - name: Build NSIS Setup Installer
+        shell: pwsh
+        run: |
+          makensis /DVERSION="${{ needs.prepare.outputs.version_xyz }}" installer\Ritepad.nsi
+          $setup = "target\Ritepad-windows-x86_64-Setup.exe"
+          if (-not (Test-Path $setup)) { throw "Missing NSIS installer at $setup" }
+          Get-Item $setup | Select-Object Name, Length
+
+      - name: Upload Windows Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-windows
+          path: target/Ritepad-windows-x86_64-Setup.exe
+          if-no-files-found: error
+
+  build-macos:
+    name: Build macOS Universal App & DMG
+    needs: prepare
+    runs-on: macos-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Rust Toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+
+      - name: Cache Cargo Build
+        uses: Swatinem/rust-cache@v2
+
+      - name: Build Universal macOS Binary
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo build --release --locked --target aarch64-apple-darwin --bin Ritepad
+          cargo build --release --locked --target x86_64-apple-darwin --bin Ritepad
+
+          APP_DIR="target/pkg-macos/Ritepad.app"
+          mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources"
+
+          lipo -create \
+            target/aarch64-apple-darwin/release/Ritepad \
+            target/x86_64-apple-darwin/release/Ritepad \
+            -output "$APP_DIR/Contents/MacOS/Ritepad"
+          chmod +x "$APP_DIR/Contents/MacOS/Ritepad"
+
+          ICONSET="target/pkg-macos/AppIcon.iconset"
+          mkdir -p "$ICONSET"
+          sips -z 16 16     assets/app-icon.png --out "$ICONSET/icon_16x16.png" >/dev/null
+          sips -z 32 32     assets/app-icon.png --out "$ICONSET/icon_16x16@2x.png" >/dev/null
+          sips -z 32 32     assets/app-icon.png --out "$ICONSET/icon_32x32.png" >/dev/null
+          sips -z 64 64     assets/app-icon.png --out "$ICONSET/icon_32x32@2x.png" >/dev/null
+          sips -z 128 128   assets/app-icon.png --out "$ICONSET/icon_128x128.png" >/dev/null
+          sips -z 256 256   assets/app-icon.png --out "$ICONSET/icon_128x128@2x.png" >/dev/null
+          sips -z 256 256   assets/app-icon.png --out "$ICONSET/icon_256x256.png" >/dev/null
+          sips -z 512 512   assets/app-icon.png --out "$ICONSET/icon_256x256@2x.png" >/dev/null
+          sips -z 512 512   assets/app-icon.png --out "$ICONSET/icon_512x512.png" >/dev/null
+          cp assets/app-icon.png "$ICONSET/icon_512x512@2x.png"
+          iconutil -c icns "$ICONSET" -o "$APP_DIR/Contents/Resources/AppIcon.icns"
+
+          cat > "$APP_DIR/Contents/Info.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>CFBundleDevelopmentRegion</key>
+            <string>en</string>
+            <key>CFBundleExecutable</key>
+            <string>Ritepad</string>
+            <key>CFBundleIconFile</key>
+            <string>AppIcon</string>
+            <key>CFBundleIdentifier</key>
+            <string>com.ritepad.editor</string>
+            <key>CFBundleInfoDictionaryVersion</key>
+            <string>6.0</string>
+            <key>CFBundleName</key>
+            <string>Ritepad</string>
+            <key>CFBundlePackageType</key>
+            <string>APPL</string>
+            <key>CFBundleShortVersionString</key>
+            <string>${{ needs.prepare.outputs.version_xyz }}</string>
+            <key>CFBundleVersion</key>
+            <string>${{ needs.prepare.outputs.version_xyz }}</string>
+            <key>LSMinimumSystemVersion</key>
+            <string>11.0</string>
+            <key>NSHighResolutionCapable</key>
+            <true/>
+          </dict>
+          </plist>
+          EOF
+
+          tar -C target/pkg-macos -czf target/Ritepad-macos-universal.app.tar.gz Ritepad.app
+
+          mkdir -p target/dmg-stage
+          cp -R "$APP_DIR" target/dmg-stage/Ritepad.app
+          ln -sfn /Applications target/dmg-stage/Applications
+          hdiutil create -volname "Ritepad" -srcfolder target/dmg-stage -ov -format UDZO target/Ritepad-macos-universal.dmg
+
+          ls -lh target/Ritepad-macos-universal.*
+
+      - name: Upload macOS Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-macos
+          path: |
+            target/Ritepad-macos-universal.dmg
+            target/Ritepad-macos-universal.app.tar.gz
+          if-no-files-found: error
+
+  build-linux:
+    name: Build Linux Packages (x86_64)
+    needs: prepare
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Install Linux Build Dependencies
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config \
+            libxkbcommon-dev \
+            libxkbcommon-x11-dev \
+            libwayland-dev \
+            libxcb1-dev \
+            libxcb-render0-dev \
+            libxcb-shape0-dev \
+            libxcb-xfixes0-dev \
+            libfontconfig1-dev \
+            libfreetype6-dev \
+            libssl-dev \
+            libvulkan-dev
+
+      - name: Setup Rust Toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-unknown-linux-gnu
+
+      - name: Cache Cargo Build
+        uses: Swatinem/rust-cache@v2
+
+      - name: Build & Package Linux Tarball and Deb
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo build --release --locked --target x86_64-unknown-linux-gnu --bin Ritepad
+          BIN="target/x86_64-unknown-linux-gnu/release/Ritepad"
+          test -s "$BIN"
+
+          TAR_STAGE="target/pkg-linux-tar"
+          mkdir -p "$TAR_STAGE"
+          cp "$BIN" "$TAR_STAGE/Ritepad"
+          chmod +x "$TAR_STAGE/Ritepad"
+          cp assets/app-icon.png "$TAR_STAGE/app-icon.png"
+          cat > "$TAR_STAGE/ritepad.desktop" <<EOF
+          [Desktop Entry]
+          Type=Application
+          Name=Ritepad
+          Comment=Fast, lightweight Markdown, JSON and code editor
+          Exec=Ritepad %F
+          Icon=ritepad
+          Terminal=false
+          Categories=Utility;TextEditor;Development;
+          EOF
+          tar -C "$TAR_STAGE" -czf target/Ritepad-linux-x86_64.tar.gz .
+
+          DEB_ROOT="target/pkg-linux-deb"
+          mkdir -p "$DEB_ROOT/DEBIAN" "$DEB_ROOT/usr/bin" "$DEB_ROOT/usr/share/applications" "$DEB_ROOT/usr/share/icons/hicolor/256x256/apps"
+          cp "$BIN" "$DEB_ROOT/usr/bin/Ritepad"
+          chmod 755 "$DEB_ROOT/usr/bin/Ritepad"
+          cp "$TAR_STAGE/ritepad.desktop" "$DEB_ROOT/usr/share/applications/ritepad.desktop"
+          cp assets/app-icon.png "$DEB_ROOT/usr/share/icons/hicolor/256x256/apps/ritepad.png"
+          cat > "$DEB_ROOT/DEBIAN/control" <<EOF
+          Package: ritepad
+          Version: ${{ needs.prepare.outputs.version_xyz }}
+          Section: editors
+          Priority: optional
+          Architecture: amd64
+          Maintainer: Ritepad Contributors
+          Description: Lightweight, modern Markdown, JSON and code editor built with Rust and GPUI
+          EOF
+          dpkg-deb --build "$DEB_ROOT" target/Ritepad-linux-x86_64.deb
+
+          ls -lh target/Ritepad-linux-x86_64.*
+
+      - name: Upload Linux Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-linux
+          path: |
+            target/Ritepad-linux-x86_64.tar.gz
+            target/Ritepad-linux-x86_64.deb
+          if-no-files-found: error
+
+  publish:
+    name: Publish Multi-OS GitHub Release
+    needs: [prepare, build-windows, build-macos, build-linux]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download Built Artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Generate Unified SHA-256 Checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd release-assets
+          sha256sum Ritepad-* > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.prepare.outputs.tag }}
+          name: ${{ needs.prepare.outputs.display_name }}
+          draft: false
+          prerelease: ${{ needs.prepare.outputs.prerelease }}
+          generate_release_notes: true
+          files: |
+            release-assets/Ritepad-*
+            release-assets/SHA256SUMS.txt

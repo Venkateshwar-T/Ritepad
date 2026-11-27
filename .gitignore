@@ -1,2 +1,12 @@
 /target
 .superpowers
+scratch/
+velotype/
+docs/
+tests/
+GITHUB_*.md
+*.log
+*.tmp
+*.bak
+.DS_Store
+Thumbs.db
