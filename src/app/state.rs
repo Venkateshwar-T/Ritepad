@@ -96,7 +96,9 @@ pub struct RitepadApp {
     pub about_scroll_handle: ScrollHandle,
     pub updater_state: crate::updater::UpdaterUiState,
     pub updater_manual_check: bool,
+    pub updater_banner_epoch: u64,
     pub _updater_task: Option<Task<()>>,
+    pub _updater_dismiss_task: Option<Task<()>>,
 }
 
 impl RitepadApp {
@@ -216,7 +218,9 @@ fn main() {\n    println!(\"Enjoy writing!\");\n}\n\
             about_scroll_handle: ScrollHandle::new(),
             updater_state: crate::updater::UpdaterUiState::Idle,
             updater_manual_check: false,
+            updater_banner_epoch: 0,
             _updater_task: None,
+            _updater_dismiss_task: None,
         };
 
         if !cfg!(test) {

@@ -474,6 +474,16 @@ fn build_https_client(timeout: Option<Duration>) -> Result<reqwest::blocking::Cl
         .map_err(|_| "Unable to initialize update check.".to_string())
 }
 
+fn classify_release_http_status(status: reqwest::StatusCode) -> Result<bool, String> {
+    if status == reqwest::StatusCode::NOT_FOUND {
+        return Ok(false);
+    }
+    if !status.is_success() {
+        return Err("Unable to check for updates right now.".to_string());
+    }
+    Ok(true)
+}
+
 fn fetch_release_outcome(current_version: &str) -> Result<ReleaseCheckOutcome, String> {
     let client = build_https_client(Some(Duration::from_secs(20)))?;
     let response = client
@@ -482,8 +492,9 @@ fn fetch_release_outcome(current_version: &str) -> Result<ReleaseCheckOutcome, S
         .send()
         .map_err(|_| "Unable to check for updates right now. Please check your connection.".to_string())?;
 
-    if !response.status().is_success() {
-        return Err("Unable to check for updates right now.".to_string());
+    if !classify_release_http_status(response.status())? {
+        clear_pending_cache();
+        return Ok(ReleaseCheckOutcome::UpToDate);
     }
 
     let release_text = response
@@ -1004,5 +1015,16 @@ fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210 *./dist/Ritepad
         assert_eq!(fs::read_dir(&staging).expect("read staging").count(), 0);
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn release_http_status_treats_not_found_as_no_releases_yet() {
+        assert_eq!(classify_release_http_status(reqwest::StatusCode::OK), Ok(true));
+        assert_eq!(
+            classify_release_http_status(reqwest::StatusCode::NOT_FOUND),
+            Ok(false)
+        );
+        assert!(classify_release_http_status(reqwest::StatusCode::INTERNAL_SERVER_ERROR).is_err());
+        assert!(classify_release_http_status(reqwest::StatusCode::FORBIDDEN).is_err());
     }
 }

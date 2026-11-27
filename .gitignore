@@ -4,6 +4,7 @@ scratch/
 velotype/
 docs/
 tests/
+scripts/
 GITHUB_*.md
 *.log
 *.tmp

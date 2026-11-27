@@ -36,6 +36,8 @@ impl RitepadApp {
         }
 
         self.updater_manual_check = manual;
+        self.updater_banner_epoch = self.updater_banner_epoch.wrapping_add(1);
+        self._updater_dismiss_task = None;
         if manual {
             self.updater_state = UpdaterUiState::Checking;
             cx.notify();
@@ -92,6 +94,7 @@ impl RitepadApp {
                     Ok(ReleaseCheckOutcome::UpToDate) => {
                         if manual {
                             this.updater_state = UpdaterUiState::UpToDateNotice;
+                            this.schedule_banner_auto_dismiss(Duration::from_secs(4), cx);
                             cx.notify();
                         } else if matches!(this.updater_state, UpdaterUiState::Checking) {
                             this.updater_state = UpdaterUiState::Idle;
@@ -103,6 +106,7 @@ impl RitepadApp {
                                 update: None,
                                 message: err_msg,
                             };
+                            this.schedule_banner_auto_dismiss(Duration::from_secs(5), cx);
                             cx.notify();
                         } else if matches!(this.updater_state, UpdaterUiState::Checking) {
                             this.updater_state = UpdaterUiState::Idle;
@@ -203,10 +207,14 @@ impl RitepadApp {
                                 }
                             },
                             Err(msg) => {
+                                let is_standard = pending_snapshot.priority == UpdatePriority::Standard;
                                 this.updater_state = UpdaterUiState::Failed {
                                     update: Some(pending_snapshot),
                                     message: msg,
                                 };
+                                if is_standard {
+                                    this.schedule_banner_auto_dismiss(Duration::from_secs(5), cx);
+                                }
                                 cx.notify();
                             }
                         }
@@ -223,11 +231,30 @@ impl RitepadApp {
         self._updater_task = Some(task);
     }
 
+    /// Schedules an automatic dismissal for transient standard banners, guarded by a generation epoch.
+    pub(crate) fn schedule_banner_auto_dismiss(&mut self, delay: Duration, cx: &mut Context<Self>) {
+        self.updater_banner_epoch = self.updater_banner_epoch.wrapping_add(1);
+        let expected_epoch = self.updater_banner_epoch;
+        let task = cx.spawn(async move |this: WeakEntity<RitepadApp>, cx: &mut AsyncApp| {
+            cx.background_executor().timer(delay).await;
+            let _ = this.update(cx, |this: &mut RitepadApp, cx: &mut Context<RitepadApp>| {
+                if this.updater_banner_epoch == expected_epoch
+                    && !this.updater_state.is_blocking_modal()
+                {
+                    this.dismiss_standard_update_banner(cx);
+                }
+            });
+        });
+        self._updater_dismiss_task = Some(task);
+    }
+
     /// Dismisses a standard (non-blocking) update notification. Blocking updates cannot be dismissed.
     pub(crate) fn dismiss_standard_update_banner(&mut self, cx: &mut Context<Self>) {
         if self.updater_state.is_blocking_modal() {
             return;
         }
+        self.updater_banner_epoch = self.updater_banner_epoch.wrapping_add(1);
+        self._updater_dismiss_task = None;
         match &self.updater_state {
             UpdaterUiState::Available(u) => {
                 self.updater_state = UpdaterUiState::DismissedStandard {
