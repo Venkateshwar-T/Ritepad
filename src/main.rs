@@ -13,7 +13,7 @@ fn main() {
         .run(move |cx: &mut App| {
         ritepad::net::install_http_client(cx);
         let bounds = Bounds::centered(None, size(px(1040.0), px(720.0)), cx);
-        let handle = cx
+        let _handle = cx
             .open_window(
                 WindowOptions {
                     window_bounds: Some(WindowBounds::Windowed(bounds)),
@@ -38,7 +38,7 @@ fn main() {
             .unwrap();
 
         #[cfg(target_os = "windows")]
-        let _ = handle.update(cx, |_app, window, _cx| {
+        let _ = _handle.update(cx, |_app, window, _cx| {
             ritepad::ui::titlebar::setup_window_icon(window);
         });
     });
