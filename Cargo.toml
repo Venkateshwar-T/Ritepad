@@ -1,6 +1,6 @@
 [package]
 name = "ritepad"
-version = "0.1.2"
+version = "0.1.3"
 edition = "2024"
 description = "Lightweight, modern Markdown, JSON and code editor built with Rust and GPUI"
 license = "MIT"
