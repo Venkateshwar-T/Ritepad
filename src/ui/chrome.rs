@@ -34,7 +34,6 @@ pub enum ActiveModal {
     About,
     Help,
     FontSize,
-    DefaultApps,
     ConfirmCloseTab { tab_index: usize },
     ConfirmCloseWindow { tab_index: usize },
 }

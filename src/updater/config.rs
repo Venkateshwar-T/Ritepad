@@ -56,8 +56,8 @@ impl UpdateCopy {
         format!("Update v{version} Available")
     }
 
-    pub fn downloading_label(self, version: &str, percent: u8) -> String {
-        format!("Downloading v{version}... {}%", percent.min(100))
+    pub fn downloading_label(self, version: &str) -> String {
+        format!("Downloading v{version}...")
     }
 }
 

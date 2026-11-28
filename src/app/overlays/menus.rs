@@ -198,12 +198,6 @@ impl RitepadApp {
                             this.active_menu = ActiveMenu::None;
                             cx.notify();
                         })),
-                        ("Default File Associations...".to_string(), None, Box::new(|this, cx| {
-                            this.default_apps_status = None;
-                            this.active_modal = ActiveModal::DefaultApps;
-                            this.active_menu = ActiveMenu::None;
-                            cx.notify();
-                        })),
                         ("Check for Updates".to_string(), None, Box::new(|this, cx| {
                             this.active_menu = ActiveMenu::None;
                             this.trigger_update_check(true, cx);

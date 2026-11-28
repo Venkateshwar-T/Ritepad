@@ -459,11 +459,6 @@ impl RitepadApp {
                     "enter" => self.dismiss_modal(),
                     _ => {}
                 },
-                ActiveModal::DefaultApps => {
-                    if key == "enter" {
-                        self.dismiss_modal();
-                    }
-                }
                 ActiveModal::About | ActiveModal::Help => {
                     let delta_y: Option<f32> = match key {
                         "enter" => {

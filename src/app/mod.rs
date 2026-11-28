@@ -1,7 +1,6 @@
 //! Ritepad application root view, state and event controller.
 
 pub mod actions;
-pub mod file_assoc;
 pub mod input;
 pub mod overlays;
 pub mod render;

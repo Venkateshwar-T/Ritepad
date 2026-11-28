@@ -383,7 +383,7 @@ impl RitepadApp {
 
     /// Opens a file passed via CLI arguments or OS Finder/Explorer events during or after startup.
     pub fn open_url_or_path(&mut self, raw: &str, cx: &mut Context<Self>) {
-        if let Some(path) = crate::app::file_assoc::decode_open_target(raw) {
+        if let Some(path) = decode_open_target(raw) {
             self.open_path_on_startup(path, cx);
         }
     }
@@ -613,5 +613,81 @@ impl RitepadApp {
             });
         })
         .detach();
+    }
+}
+
+fn percent_decode_utf8(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%'
+            && i + 2 < bytes.len()
+            && let Ok(hex) = std::str::from_utf8(&bytes[i + 1..i + 3])
+            && let Ok(val) = u8::from_str_radix(hex, 16)
+        {
+            out.push(val);
+            i += 3;
+            continue;
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// Decodes either a plain filesystem path or a `file://` URL passed by Finder/Explorer into a [`std::path::PathBuf`].
+pub fn decode_open_target(raw: &str) -> Option<std::path::PathBuf> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let Some(rest) = trimmed.strip_prefix("file://") else {
+        return Some(std::path::PathBuf::from(trimmed));
+    };
+
+    let without_host = if let Some(after_localhost) = rest.strip_prefix("localhost/") {
+        format!("/{after_localhost}")
+    } else {
+        rest.to_string()
+    };
+
+    let decoded = percent_decode_utf8(&without_host);
+    #[cfg(target_os = "windows")]
+    {
+        let bytes = decoded.as_bytes();
+        if bytes.len() >= 3 && bytes[0] == b'/' && bytes[1].is_ascii_alphabetic() && bytes[2] == b':' {
+            return Some(std::path::PathBuf::from(&decoded[1..]));
+        }
+        if !decoded.starts_with('/') {
+            return Some(std::path::PathBuf::from(format!("\\\\{}", decoded.replace('/', "\\"))));
+        }
+    }
+    Some(std::path::PathBuf::from(decoded))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::decode_open_target;
+
+    #[test]
+    fn decode_open_target_handles_plain_paths_and_file_urls() {
+        assert_eq!(decode_open_target(""), None);
+        assert_eq!(
+            decode_open_target("notes/readme.md"),
+            Some(std::path::PathBuf::from("notes/readme.md"))
+        );
+
+        #[cfg(target_os = "windows")]
+        assert_eq!(
+            decode_open_target("file:///C:/Users/Test%20User/my%20note.md"),
+            Some(std::path::PathBuf::from("C:/Users/Test User/my note.md"))
+        );
+
+        #[cfg(not(target_os = "windows"))]
+        assert_eq!(
+            decode_open_target("file:///Users/test/my%20note.md"),
+            Some(std::path::PathBuf::from("/Users/test/my note.md"))
+        );
     }
 }

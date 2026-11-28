@@ -315,7 +315,7 @@ impl RitepadApp {
             } if update.priority == UpdatePriority::Standard => {
                 progress_pct = Some(*percent);
                 can_dismiss = false;
-                UPDATE_CONFIG.copy.downloading_label(&update.version, *percent)
+                UPDATE_CONFIG.copy.downloading_label(&update.version)
             }
             UpdaterUiState::Verifying(update) if update.priority == UpdatePriority::Standard => {
                 progress_pct = Some(100);
@@ -479,14 +479,14 @@ impl RitepadApp {
                     update, percent, ..
                 } => (
                     update.version.clone(),
-                    Some(UPDATE_CONFIG.copy.downloading_label(&update.version, *percent)),
+                    Some("Downloading...".to_string()),
                     Some(*percent),
                     None,
                     false,
                 ),
                 UpdaterUiState::Verifying(update) => (
                     update.version.clone(),
-                    Some(format!("Verifying v{}...", update.version)),
+                    Some("Verifying...".to_string()),
                     Some(100),
                     None,
                     false,

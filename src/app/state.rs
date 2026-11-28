@@ -95,7 +95,6 @@ pub struct RitepadApp {
     pub modal_selected_button: Option<usize>,
     pub about_scroll_handle: ScrollHandle,
     pub settings: crate::app::settings::AppSettings,
-    pub default_apps_status: Option<String>,
     pub _window_bounds_sub: Option<Subscription>,
     pub updater_state: crate::updater::UpdaterUiState,
     pub updater_manual_check: bool,
@@ -232,7 +231,6 @@ impl RitepadApp {
             modal_selected_button: None,
             about_scroll_handle: ScrollHandle::new(),
             settings,
-            default_apps_status: None,
             _window_bounds_sub: None,
             updater_state: crate::updater::UpdaterUiState::Idle,
             updater_manual_check: false,
@@ -863,7 +861,6 @@ impl RitepadApp {
         self.pending_close_window_handle = None;
         self.skipped_close_tab_ids.clear();
         self.modal_selected_button = None;
-        self.default_apps_status = None;
     }
 
     /// Deletes the currently selected cross-block text range if any exists.
