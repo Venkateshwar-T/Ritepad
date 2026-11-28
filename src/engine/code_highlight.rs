@@ -32,6 +32,7 @@ pub enum CodeLanguage {
     Toml,
     Lua,
     R,
+    Json,
     Other,
 }
 
@@ -60,7 +61,31 @@ impl CodeLanguage {
             "toml" => Self::Toml,
             "lua" => Self::Lua,
             "r" | "rmd" => Self::R,
+            "json" | "jsonc" | "jsonl" | "json5" => Self::Json,
             _ => Self::Other,
+        }
+    }
+
+    /// Resolves a Markdown fenced code-block info string (e.g. `"rust"`, `"python"`, `"c++"`) to a `CodeLanguage`.
+    pub fn from_info(info: &str) -> Self {
+        let token = info
+            .trim()
+            .split(|c: char| c.is_ascii_whitespace() || c == ',' || c == '{')
+            .next()
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        match token.as_str() {
+            "rust" => Self::Rust,
+            "python" | "py3" => Self::Python,
+            "javascript" | "node" => Self::JavaScript,
+            "typescript" => Self::TypeScript,
+            "c++" | "cplusplus" => Self::Cpp,
+            "csharp" | "c#" => Self::CSharp,
+            "golang" => Self::Go,
+            "shell" | "bash" | "zsh" | "sh" | "fish" | "powershell" | "pwsh" | "console" => Self::Shell,
+            "ruby" => Self::Ruby,
+            "kotlin" => Self::Kotlin,
+            _ => Self::from_extension(&token),
         }
     }
 
@@ -88,6 +113,7 @@ impl CodeLanguage {
             Self::Toml => "TOML",
             Self::Lua => "LUA",
             Self::R => "R",
+            Self::Json => "JSON",
             Self::Other => "CODE",
         }
     }
@@ -113,6 +139,28 @@ pub struct HighlightToken {
 }
 
 #[inline]
+fn supports_c_block_comment(lang: CodeLanguage) -> bool {
+    matches!(
+        lang,
+        CodeLanguage::Rust
+            | CodeLanguage::Cpp
+            | CodeLanguage::C
+            | CodeLanguage::Java
+            | CodeLanguage::CSharp
+            | CodeLanguage::Go
+            | CodeLanguage::JavaScript
+            | CodeLanguage::TypeScript
+            | CodeLanguage::Php
+            | CodeLanguage::Kotlin
+            | CodeLanguage::Swift
+            | CodeLanguage::Dart
+            | CodeLanguage::Css
+            | CodeLanguage::Sql
+            | CodeLanguage::Other
+    )
+}
+
+#[inline]
 fn starts_comment_at(bytes: &[u8], i: usize, lang: CodeLanguage) -> bool {
     let len = bytes.len();
     let b = bytes[i];
@@ -130,29 +178,15 @@ fn starts_comment_at(bytes: &[u8], i: usize, lang: CodeLanguage) -> bool {
             | CodeLanguage::Kotlin
             | CodeLanguage::Swift
             | CodeLanguage::Dart
+            | CodeLanguage::Other
     ) && b == b'/'
         && i + 1 < len
         && bytes[i + 1] == b'/'
     {
         return true;
     }
-    if matches!(
-        lang,
-        CodeLanguage::Rust
-            | CodeLanguage::Cpp
-            | CodeLanguage::C
-            | CodeLanguage::Java
-            | CodeLanguage::CSharp
-            | CodeLanguage::Go
-            | CodeLanguage::JavaScript
-            | CodeLanguage::TypeScript
-            | CodeLanguage::Php
-            | CodeLanguage::Kotlin
-            | CodeLanguage::Swift
-            | CodeLanguage::Dart
-            | CodeLanguage::Css
-            | CodeLanguage::Sql
-    ) && b == b'/'
+    if supports_c_block_comment(lang)
+        && b == b'/'
         && i + 1 < len
         && bytes[i + 1] == b'*'
     {
@@ -201,23 +235,7 @@ pub fn tokenize_code_line(text: &str, lang: CodeLanguage) -> Vec<HighlightToken>
         if b == b'/'
             && i + 1 < len
             && bytes[i + 1] == b'*'
-            && matches!(
-                lang,
-                CodeLanguage::Rust
-                    | CodeLanguage::Cpp
-                    | CodeLanguage::C
-                    | CodeLanguage::Java
-                    | CodeLanguage::CSharp
-                    | CodeLanguage::Go
-                    | CodeLanguage::JavaScript
-                    | CodeLanguage::TypeScript
-                    | CodeLanguage::Php
-                    | CodeLanguage::Kotlin
-                    | CodeLanguage::Swift
-                    | CodeLanguage::Dart
-                    | CodeLanguage::Css
-                    | CodeLanguage::Sql
-            )
+            && supports_c_block_comment(lang)
         {
             let start = i;
             i += 2;
@@ -1187,11 +1205,18 @@ fn is_keyword(word: &str, lang: CodeLanguage) -> bool {
                 | "library"
                 | "require"
         ),
+        CodeLanguage::Json => matches!(word, "true" | "false" | "null"),
         _ => matches!(
             word,
             "fn" | "function"
                 | "def"
                 | "class"
+                | "struct"
+                | "enum"
+                | "impl"
+                | "trait"
+                | "pub"
+                | "match"
                 | "let"
                 | "const"
                 | "var"
@@ -1202,6 +1227,22 @@ fn is_keyword(word: &str, lang: CodeLanguage) -> bool {
                 | "return"
                 | "import"
                 | "export"
+                | "from"
+                | "as"
+                | "async"
+                | "await"
+                | "try"
+                | "catch"
+                | "throw"
+                | "new"
+                | "true"
+                | "false"
+                | "null"
+                | "nil"
+                | "none"
+                | "None"
+                | "True"
+                | "False"
         ),
     }
 }
@@ -1348,6 +1389,59 @@ fn is_pascal_case_type(word: &str) -> bool {
     first.is_ascii_uppercase() && word.chars().any(|c| c.is_ascii_lowercase())
 }
 
+fn token_style(kind: TokenKind, palette: &crate::theme::Palette) -> (gpui::Rgba, FontWeight) {
+    match kind {
+        TokenKind::Keyword => (palette.syntax_keyword, FontWeight::SEMIBOLD),
+        TokenKind::Type => (palette.syntax_type, FontWeight::NORMAL),
+        TokenKind::String => (palette.syntax_string, FontWeight::NORMAL),
+        TokenKind::Number => (palette.syntax_number, FontWeight::NORMAL),
+        TokenKind::Comment => (palette.syntax_comment, FontWeight::NORMAL),
+        TokenKind::Function => (palette.syntax_function, FontWeight::NORMAL),
+        TokenKind::Operator => (palette.syntax_operator, FontWeight::NORMAL),
+        TokenKind::Punctuation => (palette.text_muted, FontWeight::NORMAL),
+        TokenKind::Plain => (palette.text_main, FontWeight::NORMAL),
+    }
+}
+
+fn push_highlighted_runs(
+    text: &str,
+    tokens: &[HighlightToken],
+    palette: &crate::theme::Palette,
+    base_font: &gpui::Font,
+    runs: &mut Vec<TextRun>,
+) {
+    if tokens.is_empty() {
+        if !text.is_empty() {
+            runs.push(TextRun {
+                len: text.len(),
+                font: base_font.clone(),
+                color: palette.text_main.into(),
+                background_color: None,
+                underline: None,
+                strikethrough: None,
+            });
+        }
+        return;
+    }
+
+    for token in tokens {
+        if token.range.is_empty() {
+            continue;
+        }
+        let (color, weight) = token_style(token.kind, palette);
+        let mut font = base_font.clone();
+        font.weight = weight;
+        runs.push(TextRun {
+            len: token.range.len(),
+            font,
+            color: color.into(),
+            background_color: None,
+            underline: None,
+            strikethrough: None,
+        });
+    }
+}
+
 /// Converts syntax tokens for a line into GPUI `TextRun`s.
 pub fn highlight_code_line_runs(
     text: &str,
@@ -1359,42 +1453,93 @@ pub fn highlight_code_line_runs(
     }
 
     let tokens = tokenize_code_line(text, lang);
-    if tokens.is_empty() {
-        return vec![TextRun {
-            len: text.len(),
-            font: Default::default(),
-            color: palette.text_main.into(),
-            background_color: None,
-            underline: None,
-            strikethrough: None,
-        }];
+    let mut runs = Vec::with_capacity(tokens.len().max(1));
+    push_highlighted_runs(text, &tokens, palette, &gpui::Font::default(), &mut runs);
+    runs
+}
+
+/// Converts multi-line fenced code block content into syntax-highlighted GPUI `TextRun`s,
+/// tracking multi-line `/* ... */` and `<!-- ... -->` block comments across newlines.
+pub fn highlight_code_block_runs(
+    text: &str,
+    lang: CodeLanguage,
+    palette: &crate::theme::Palette,
+    base_font: &gpui::Font,
+) -> Vec<TextRun> {
+    if text.is_empty() {
+        return Vec::new();
     }
 
-    let mut runs = Vec::with_capacity(tokens.len());
-    for token in tokens {
-        let (color, weight) = match token.kind {
-            TokenKind::Keyword => (palette.syntax_keyword, FontWeight::SEMIBOLD),
-            TokenKind::Type => (palette.syntax_type, FontWeight::NORMAL),
-            TokenKind::String => (palette.syntax_string, FontWeight::NORMAL),
-            TokenKind::Number => (palette.syntax_number, FontWeight::NORMAL),
-            TokenKind::Comment => (palette.syntax_comment, FontWeight::NORMAL),
-            TokenKind::Function => (palette.syntax_function, FontWeight::NORMAL),
-            TokenKind::Operator => (palette.syntax_operator, FontWeight::NORMAL),
-            TokenKind::Punctuation => (palette.text_muted, FontWeight::NORMAL),
-            TokenKind::Plain => (palette.text_main, FontWeight::NORMAL),
+    let mut runs = Vec::new();
+    let mut block_comment_close: Option<&'static str> = None;
+
+    for chunk in text.split_inclusive('\n') {
+        let (line, has_nl) = match chunk.strip_suffix('\n') {
+            Some(l) => (l, true),
+            None => (chunk, false),
         };
 
-        runs.push(TextRun {
-            len: token.range.len(),
-            font: gpui::Font {
-                weight,
-                ..Default::default()
-            },
-            color: color.into(),
-            background_color: None,
-            underline: None,
-            strikethrough: None,
-        });
+        if !line.is_empty() {
+            let mut cursor = 0usize;
+            if let Some(close_delim) = block_comment_close {
+                if let Some(close_pos) = line.find(close_delim) {
+                    let comment_end = close_pos + close_delim.len();
+                    runs.push(TextRun {
+                        len: comment_end,
+                        font: base_font.clone(),
+                        color: palette.syntax_comment.into(),
+                        background_color: None,
+                        underline: None,
+                        strikethrough: None,
+                    });
+                    block_comment_close = None;
+                    cursor = comment_end;
+                } else {
+                    runs.push(TextRun {
+                        len: line.len(),
+                        font: base_font.clone(),
+                        color: palette.syntax_comment.into(),
+                        background_color: None,
+                        underline: None,
+                        strikethrough: None,
+                    });
+                    cursor = line.len();
+                }
+            }
+
+            if cursor < line.len() {
+                let rest = &line[cursor..];
+                let tokens = tokenize_code_line(rest, lang);
+                if let Some(last) = tokens.last()
+                    && last.kind == TokenKind::Comment
+                {
+                    let tail = &rest[last.range.clone()];
+                    if supports_c_block_comment(lang)
+                        && tail.starts_with("/*")
+                        && !tail[2..].contains("*/")
+                    {
+                        block_comment_close = Some("*/");
+                    } else if lang == CodeLanguage::Html
+                        && tail.starts_with("<!--")
+                        && !tail[4..].contains("-->")
+                    {
+                        block_comment_close = Some("-->");
+                    }
+                }
+                push_highlighted_runs(rest, &tokens, palette, base_font, &mut runs);
+            }
+        }
+
+        if has_nl {
+            runs.push(TextRun {
+                len: 1,
+                font: base_font.clone(),
+                color: palette.text_main.into(),
+                background_color: None,
+                underline: None,
+                strikethrough: None,
+            });
+        }
     }
 
     runs

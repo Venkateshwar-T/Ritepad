@@ -70,10 +70,10 @@ impl RitepadApp {
         }
         let block = self.doc.active_block()?;
         if !self.doc.is_source_mode
-            && let BlockKind::Table(ref table) = block.kind
+            && matches!(block.kind, BlockKind::Table(_))
             && let Some((row, col)) = self.doc.active_table_cell
         {
-            let cell = table.get_cell(row, col).unwrap_or("").to_string();
+            let cell = self.doc.table_cell_visible_text(self.doc.active_block_idx, row, col);
             return Some((cell, self.doc.cursor_offset));
         }
         Some((block.title.visible_text(), self.doc.cursor_offset))
@@ -155,22 +155,17 @@ impl RitepadApp {
             let e = floor_char_boundary(&buf_text, r8.end).max(s);
             if is_table_cell
                 && let Some((row, col)) = self.doc.active_table_cell
-                && let Some(block_arc) = self.doc.blocks.get_mut(self.doc.active_block_idx)
             {
-                let block = std::sync::Arc::make_mut(block_arc);
-                if let BlockKind::Table(ref mut table) = block.kind {
-                    let mut cell = table.get_cell(row, col).unwrap_or("").to_string();
-                    let cs = floor_char_boundary(&cell, s);
-                    let ce = floor_char_boundary(&cell, e).max(cs);
-                    cell.replace_range(cs..ce, text);
-                    if let Some(cell_mut) = table.get_cell_mut(row, col) {
-                        *cell_mut = cell;
-                    }
-                    let md = table.to_markdown();
-                    block.title = crate::engine::inline::InlineTextTree::plain(&md);
-                    self.doc.cursor_offset = cs + text.len();
-                    self.doc.invalidate_word_count();
-                }
+                let active_idx = self.doc.active_block_idx;
+                let desired = s + text.len();
+                self.doc.replace_table_cell_visible_range(
+                    active_idx,
+                    row,
+                    col,
+                    s..e,
+                    text,
+                    Some(desired),
+                );
             } else if let Some(block_arc) = self.doc.blocks.get_mut(self.doc.active_block_idx) {
                 let block = std::sync::Arc::make_mut(block_arc);
                 let desired_cursor = s + text.len();

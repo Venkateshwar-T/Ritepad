@@ -198,12 +198,12 @@ impl Document {
     /// Clamps a byte offset to a valid UTF-8 character boundary within the active block/cell.
     fn clamp_cursor_to_block(&mut self, offset: usize) {
         if let Some(block) = self.blocks.get(self.active_block_idx) {
-            if let BlockKind::Table(ref table) = block.kind
+            if matches!(block.kind, BlockKind::Table(_))
                 && !self.is_source_mode
                 && let Some((r, c)) = self.active_table_cell
             {
-                let cell = table.get_cell(r, c).unwrap_or("");
-                self.cursor_offset = floor_char_boundary(cell, offset);
+                let cell = self.table_cell_visible_text(self.active_block_idx, r, c);
+                self.cursor_offset = floor_char_boundary(&cell, offset);
                 return;
             }
             let text = block.title.visible_text();
@@ -667,21 +667,18 @@ impl Document {
 
         // For Table cell editing in Rendered mode:
         if !self.is_source_mode && matches!(self.blocks[self.active_block_idx].kind, BlockKind::Table(_)) {
-            let row_col = self.active_table_cell.unwrap_or((0, 0));
-            let cur_off = self.cursor_offset;
-            let mut next_cursor = None;
-            if let Some(block) = self.active_block_mut()
-                && let BlockKind::Table(ref mut table) = block.kind
-                && let Some(cell) = table.get_cell_mut(row_col.0, row_col.1)
-            {
-                let offset = floor_char_boundary(cell, cur_off);
-                cell.insert_str(offset, text);
-                next_cursor = Some(offset + text.len());
-                block.title = InlineTextTree::plain(table.to_markdown());
-            }
-            if let Some(nc) = next_cursor {
-                self.cursor_offset = nc;
-            }
+            let (row, col) = self.active_table_cell.unwrap_or((0, 0));
+            let block_idx = self.active_block_idx;
+            let visible_len = self.table_cell_visible_len(block_idx, row, col);
+            let off = self.cursor_offset.min(visible_len);
+            self.replace_table_cell_visible_range(
+                block_idx,
+                row,
+                col,
+                off..off,
+                text,
+                Some(off + text.len()),
+            );
             return;
         }
 
@@ -981,50 +978,42 @@ impl Document {
             let (row, col) = self.active_table_cell.unwrap_or((0, 0));
             let active_idx = self.active_block_idx;
             let cur_off = self.cursor_offset;
-            enum TableBsAction {
-                Done,
-                DeleteRow,
-                PrevCell,
-                ClearCell,
+            let visible = self.table_cell_visible_text(active_idx, row, col);
+            if cur_off > 0 && !visible.is_empty() {
+                let offset = floor_char_boundary(&visible, cur_off);
+                let prev_char_idx = prev_char_boundary(&visible, offset);
+                if self.replace_table_cell_visible_range(
+                    active_idx,
+                    row,
+                    col,
+                    prev_char_idx..offset,
+                    "",
+                    Some(prev_char_idx),
+                ) {
+                    return;
+                }
             }
-            let mut next_cursor = None;
-            let action = if let Some(block) = self.active_block_mut()
-                && let BlockKind::Table(ref mut table) = block.kind
-            {
-                if let Some(cell) = table.get_cell_mut(row, col) {
-                    if cur_off > 0 && !cell.is_empty() {
-                        let offset = floor_char_boundary(cell, cur_off);
-                        let prev_char_idx = prev_char_boundary(cell, offset);
-                        cell.remove(prev_char_idx);
-                        next_cursor = Some(prev_char_idx);
-                        block.title = InlineTextTree::plain(table.to_markdown());
-                        TableBsAction::Done
-                    } else if cur_off == 0
+            let (has_cell, should_delete_prev_empty_row) =
+                if let BlockKind::Table(ref table) = self.blocks[active_idx].kind {
+                    let has_cell = table.get_cell(row, col).is_some();
+                    let empty_prev = cur_off == 0
                         && row > 0
                         && col == 0
-                        && table.rows.get(row - 1).is_some_and(|r| r.iter().all(|s| s.is_empty()))
-                    {
-                        TableBsAction::DeleteRow
-                    } else {
-                        TableBsAction::PrevCell
-                    }
+                        && table
+                            .rows
+                            .get(row - 1)
+                            .is_some_and(|r| r.iter().all(|s| s.is_empty()));
+                    (has_cell, empty_prev)
                 } else {
-                    TableBsAction::ClearCell
-                }
+                    (false, false)
+                };
+            if should_delete_prev_empty_row {
+                self.delete_table_row(active_idx, row);
+            } else if has_cell {
+                self.table_prev_cell();
             } else {
-                TableBsAction::Done
-            };
-            if let Some(nc) = next_cursor {
-                self.cursor_offset = nc;
-            }
-            match action {
-                TableBsAction::Done => {}
-                TableBsAction::DeleteRow => self.delete_table_row(active_idx, row),
-                TableBsAction::PrevCell => self.table_prev_cell(),
-                TableBsAction::ClearCell => {
-                    self.active_table_cell = None;
-                    self.cursor_offset = 0;
-                }
+                self.active_table_cell = None;
+                self.cursor_offset = 0;
             }
             return;
         }
@@ -1304,19 +1293,20 @@ impl Document {
         // For Table cell editing in Rendered mode:
         if !self.is_source_mode && matches!(self.blocks[self.active_block_idx].kind, BlockKind::Table(_)) {
             let (row, col) = self.active_table_cell.unwrap_or((0, 0));
-            let cur_off = self.cursor_offset;
-            if let Some(block) = self.active_block_mut()
-                && let BlockKind::Table(ref mut table) = block.kind
-                && let Some(cell) = table.get_cell_mut(row, col)
-            {
-                let cell_len = cell.len();
-                let offset = floor_char_boundary(cell, cur_off);
-                if offset < cell_len {
-                    let next_char_len = cell[offset..].chars().next().map(|c| c.len_utf8()).unwrap_or(0);
-                    if next_char_len > 0 {
-                        cell.drain(offset..offset + next_char_len);
-                        block.title = InlineTextTree::plain(table.to_markdown());
-                    }
+            let active_idx = self.active_block_idx;
+            let visible = self.table_cell_visible_text(active_idx, row, col);
+            let offset = floor_char_boundary(&visible, self.cursor_offset);
+            if offset < visible.len() {
+                let next_char_len = visible[offset..].chars().next().map(|c| c.len_utf8()).unwrap_or(0);
+                if next_char_len > 0 {
+                    self.replace_table_cell_visible_range(
+                        active_idx,
+                        row,
+                        col,
+                        offset..offset + next_char_len,
+                        "",
+                        Some(offset),
+                    );
                 }
             }
             return;
@@ -1509,14 +1499,14 @@ impl Document {
             return;
         }
         self.active_block_idx = self.active_block_idx.min(self.blocks.len() - 1);
-        if let BlockKind::Table(ref table) = self.blocks[self.active_block_idx].kind
+        if matches!(self.blocks[self.active_block_idx].kind, BlockKind::Table(_))
             && !self.is_source_mode
         {
             let (row, col) = self.active_table_cell.unwrap_or((0, 0));
-            let cell = table.get_cell(row, col).unwrap_or("");
-            let safe_offset = floor_char_boundary(cell, self.cursor_offset);
+            let cell = self.table_cell_visible_text(self.active_block_idx, row, col);
+            let safe_offset = floor_char_boundary(&cell, self.cursor_offset);
             if safe_offset > 0 {
-                self.cursor_offset = prev_char_boundary(cell, safe_offset);
+                self.cursor_offset = prev_char_boundary(&cell, safe_offset);
             } else if row > 0 || col > 0 {
                 self.table_prev_cell();
             } else if self.active_block_idx > 0 {
@@ -1557,20 +1547,18 @@ impl Document {
             && !self.is_source_mode
         {
             let (row, col) = self.active_table_cell.unwrap_or((0, 0));
-            let cell = table.get_cell(row, col).unwrap_or("");
-            let safe_offset = floor_char_boundary(cell, self.cursor_offset);
+            let last_row = table.total_row_count().saturating_sub(1);
+            let last_col = table.column_count().saturating_sub(1);
+            let cell = self.table_cell_visible_text(self.active_block_idx, row, col);
+            let safe_offset = floor_char_boundary(&cell, self.cursor_offset);
             if safe_offset < cell.len() {
-                self.cursor_offset = next_char_boundary(cell, safe_offset);
-            } else {
-                let last_row = table.total_row_count().saturating_sub(1);
-                let last_col = table.column_count().saturating_sub(1);
-                if row < last_row || col < last_col {
-                    self.table_next_cell();
-                } else if self.active_block_idx + 1 < self.blocks.len() {
-                    self.active_block_idx += 1;
-                    self.active_table_cell = None;
-                    self.cursor_offset = 0;
-                }
+                self.cursor_offset = next_char_boundary(&cell, safe_offset);
+            } else if row < last_row || col < last_col {
+                self.table_next_cell();
+            } else if self.active_block_idx + 1 < self.blocks.len() {
+                self.active_block_idx += 1;
+                self.active_table_cell = None;
+                self.cursor_offset = 0;
             }
             return;
         }
@@ -1650,16 +1638,16 @@ impl Document {
             return;
         }
         self.active_block_idx = self.active_block_idx.min(self.blocks.len() - 1);
-        if let BlockKind::Table(ref table) = self.blocks[self.active_block_idx].kind
+        if matches!(self.blocks[self.active_block_idx].kind, BlockKind::Table(_))
             && !self.is_source_mode
         {
             let (row, col) = self.active_table_cell.unwrap_or((0, 0));
-            let cell = table.get_cell(row, col).unwrap_or("");
-            let pos = floor_char_boundary(cell, self.cursor_offset);
+            let cell = self.table_cell_visible_text(self.active_block_idx, row, col);
+            let pos = floor_char_boundary(&cell, self.cursor_offset);
             if pos == 0 {
                 self.move_left();
             } else {
-                self.cursor_offset = crate::engine::str_util::step_word_left(cell, pos);
+                self.cursor_offset = crate::engine::str_util::step_word_left(&cell, pos);
             }
             return;
         }
@@ -1678,16 +1666,16 @@ impl Document {
             return;
         }
         self.active_block_idx = self.active_block_idx.min(self.blocks.len() - 1);
-        if let BlockKind::Table(ref table) = self.blocks[self.active_block_idx].kind
+        if matches!(self.blocks[self.active_block_idx].kind, BlockKind::Table(_))
             && !self.is_source_mode
         {
             let (row, col) = self.active_table_cell.unwrap_or((0, 0));
-            let cell = table.get_cell(row, col).unwrap_or("");
-            let pos = floor_char_boundary(cell, self.cursor_offset);
+            let cell = self.table_cell_visible_text(self.active_block_idx, row, col);
+            let pos = floor_char_boundary(&cell, self.cursor_offset);
             if pos >= cell.len() {
                 self.move_right();
             } else {
-                self.cursor_offset = crate::engine::str_util::step_word_right(cell, pos);
+                self.cursor_offset = crate::engine::str_util::step_word_right(&cell, pos);
             }
             return;
         }
@@ -1707,28 +1695,25 @@ impl Document {
         }
         self.active_block_idx = self.active_block_idx.min(self.blocks.len() - 1);
         if !self.is_source_mode
-            && let BlockKind::Table(ref table) = self.blocks[self.active_block_idx].kind
+            && matches!(self.blocks[self.active_block_idx].kind, BlockKind::Table(_))
         {
             let (row, col) = self.active_table_cell.unwrap_or((0, 0));
-            let current = table.get_cell(row, col).unwrap_or("").to_string();
+            let active_idx = self.active_block_idx;
+            let current = self.table_cell_visible_text(active_idx, row, col);
             let pos = floor_char_boundary(&current, self.cursor_offset);
             if pos == 0 {
                 self.backspace();
                 return;
             }
             let target = crate::engine::str_util::step_word_left(&current, pos);
-            let mut updated = current;
-            updated.drain(target..pos);
-            let block = std::sync::Arc::make_mut(&mut self.blocks[self.active_block_idx]);
-            if let BlockKind::Table(ref mut table) = block.kind {
-                if let Some(cell_mut) = table.get_cell_mut(row, col) {
-                    *cell_mut = updated;
-                }
-                let md = table.to_markdown();
-                block.title = InlineTextTree::plain(&md);
-            }
-            self.cursor_offset = target;
-            self.invalidate_word_count();
+            self.replace_table_cell_visible_range(
+                active_idx,
+                row,
+                col,
+                target..pos,
+                "",
+                Some(target),
+            );
             return;
         }
         let text = self.blocks[self.active_block_idx].title.visible_text();
@@ -1757,28 +1742,25 @@ impl Document {
         }
         self.active_block_idx = self.active_block_idx.min(self.blocks.len() - 1);
         if !self.is_source_mode
-            && let BlockKind::Table(ref table) = self.blocks[self.active_block_idx].kind
+            && matches!(self.blocks[self.active_block_idx].kind, BlockKind::Table(_))
         {
             let (row, col) = self.active_table_cell.unwrap_or((0, 0));
-            let current = table.get_cell(row, col).unwrap_or("").to_string();
+            let active_idx = self.active_block_idx;
+            let current = self.table_cell_visible_text(active_idx, row, col);
             let pos = floor_char_boundary(&current, self.cursor_offset);
             if pos >= current.len() {
                 self.delete();
                 return;
             }
             let target = crate::engine::str_util::step_word_right(&current, pos);
-            let mut updated = current;
-            updated.drain(pos..target);
-            let block = std::sync::Arc::make_mut(&mut self.blocks[self.active_block_idx]);
-            if let BlockKind::Table(ref mut table) = block.kind {
-                if let Some(cell_mut) = table.get_cell_mut(row, col) {
-                    *cell_mut = updated;
-                }
-                let md = table.to_markdown();
-                block.title = InlineTextTree::plain(&md);
-            }
-            self.cursor_offset = pos;
-            self.invalidate_word_count();
+            self.replace_table_cell_visible_range(
+                active_idx,
+                row,
+                col,
+                pos..target,
+                "",
+                Some(pos),
+            );
             return;
         }
         let text = self.blocks[self.active_block_idx].title.visible_text();

@@ -315,6 +315,40 @@ impl RitepadApp {
         false
     }
 
+    /// Checks if a Ctrl/Cmd click inside a table cell hits a Markdown link and opens it.
+    pub(crate) fn check_and_open_table_cell_link(
+        &mut self,
+        block_idx: usize,
+        row: usize,
+        col: usize,
+        offset: usize,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(raw_cell) = self.doc.blocks.get(block_idx).and_then(|b| {
+            if let BlockKind::Table(ref table) = b.kind {
+                table.get_cell(row, col).map(str::to_string)
+            } else {
+                None
+            }
+        }) else {
+            return false;
+        };
+        let tree = self.doc.parse_table_cell_tree(&raw_cell);
+        let resolved_url = tree
+            .link_at(offset)
+            .map(|l| l.open_target().to_string())
+            .or_else(|| crate::engine::markdown::find_link_at(&tree.visible_text(), offset));
+        if let Some(url) = resolved_url {
+            match crate::engine::markdown::try_open_url_in_browser(&url) {
+                Ok(()) => self.status_message = Some(format!("Opening {}", url)),
+                Err(err) => self.status_message = Some(err),
+            }
+            cx.notify();
+            return true;
+        }
+        false
+    }
+
     /// Resolves the selection endpoint (block index and byte offset) for an arbitrary mouse position.
     pub fn endpoint_for_mouse_position(&self, mouse_pos: Point<Pixels>) -> SelectionEndpoint {
         if self.doc.blocks.is_empty() {
@@ -532,9 +566,9 @@ impl RitepadApp {
         let is_split_left = self.is_split_left_source_active();
         let cursor_offset = if is_split_left {
             self.doc.blocks.get(active_idx).map_or(self.doc.cursor_offset, |b| {
-                if let BlockKind::Table(table) = &b.kind {
+                if matches!(b.kind, BlockKind::Table(_)) {
                     let (r, c) = self.doc.active_table_cell.unwrap_or((0, 0));
-                    table.source_offset_for_cell(r, c, self.doc.cursor_offset)
+                    self.doc.table_cell_source_offset(active_idx, r, c, self.doc.cursor_offset)
                 } else {
                     crate::engine::state::visible_to_source_offset(b, self.doc.cursor_offset)
                 }
@@ -620,9 +654,9 @@ impl RitepadApp {
         let is_split_left = self.is_split_left_source_active();
         let layout_cursor = if is_split_left {
             self.doc.blocks.get(active_idx).map_or(self.doc.cursor_offset, |b| {
-                if let BlockKind::Table(table) = &b.kind {
+                if matches!(b.kind, BlockKind::Table(_)) {
                     let (r, c) = self.doc.active_table_cell.unwrap_or((0, 0));
-                    table.source_offset_for_cell(r, c, self.doc.cursor_offset)
+                    self.doc.table_cell_source_offset(active_idx, r, c, self.doc.cursor_offset)
                 } else {
                     crate::engine::state::visible_to_source_offset(b, self.doc.cursor_offset)
                 }
@@ -728,9 +762,9 @@ impl RitepadApp {
         let is_split_left = self.is_split_left_source_active();
         let layout_cursor = if is_split_left {
             self.doc.blocks.get(active_idx).map_or(self.doc.cursor_offset, |b| {
-                if let BlockKind::Table(table) = &b.kind {
+                if matches!(b.kind, BlockKind::Table(_)) {
                     let (r, c) = self.doc.active_table_cell.unwrap_or((0, 0));
-                    table.source_offset_for_cell(r, c, self.doc.cursor_offset)
+                    self.doc.table_cell_source_offset(active_idx, r, c, self.doc.cursor_offset)
                 } else {
                     crate::engine::state::visible_to_source_offset(b, self.doc.cursor_offset)
                 }

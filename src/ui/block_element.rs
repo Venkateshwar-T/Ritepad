@@ -581,15 +581,12 @@ pub fn render_block_with_context(
         palette.text_main.into()
     };
 
-    let runs = if matches!(block.kind, BlockKind::CodeBlock { .. }) {
-        vec![TextRun {
-            len: visible_text.len(),
-            font: code_font,
-            color: palette.text_code.into(),
-            background_color: None,
-            underline: None,
-            strikethrough: None,
-        }]
+    let runs = if let BlockKind::CodeBlock { ref language } = block.kind {
+        let lang = language
+            .as_deref()
+            .map(crate::engine::code_highlight::CodeLanguage::from_info)
+            .unwrap_or(crate::engine::code_highlight::CodeLanguage::Other);
+        crate::engine::code_highlight::highlight_code_block_runs(&visible_text, lang, palette, &code_font)
     } else {
         build_text_runs(
             &visible_text,

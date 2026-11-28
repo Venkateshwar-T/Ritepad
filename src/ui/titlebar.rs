@@ -204,27 +204,32 @@ pub fn render_custom_titlebar<V: 'static>(
                 .child(tabs_element),
         )
         // Center: Drag Area between tabs and window controls
-        .child(
-            div()
+        .child({
+            let drag_area = div()
                 .id("titlebar-drag-area")
                 .h_full()
                 .flex_1()
                 .min_w(px(28.0))
-                .window_control_area(WindowControlArea::Drag)
-                .on_mouse_down(MouseButton::Left, |event, window, cx| {
-                    if event.click_count >= 2 {
-                        toggle_maximize_window(window);
-                    } else {
-                        window.start_window_move();
-                    }
-                    cx.stop_propagation();
-                })
-                .on_click(|event, window, _cx| {
-                    if event.is_right_click() {
-                        window.show_window_menu(event.position());
-                    }
-                }),
-        )
+                .window_control_area(WindowControlArea::Drag);
+            if cfg!(any(target_os = "linux", target_os = "freebsd")) {
+                drag_area
+                    .on_mouse_down(MouseButton::Left, |event, window, cx| {
+                        if event.click_count >= 2 {
+                            toggle_maximize_window(window);
+                        } else {
+                            window.start_window_move();
+                        }
+                        cx.stop_propagation();
+                    })
+                    .on_click(|event, window, _cx| {
+                        if event.is_right_click() {
+                            window.show_window_menu(event.position());
+                        }
+                    })
+            } else {
+                drag_area
+            }
+        })
         // Right: Window controls (Pin, Min, Max, Close)
         .child(
             div()

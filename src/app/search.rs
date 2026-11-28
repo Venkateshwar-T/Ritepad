@@ -295,7 +295,8 @@ impl SearchState {
                 for row in 0..table.total_row_count() {
                     for col in 0..table.column_count() {
                         if let Some(cell) = table.get_cell(row, col) {
-                            for m in re.find_iter(cell) {
+                            let visible = InlineTextTree::parse_markdown(cell).visible_text();
+                            for m in re.find_iter(&visible) {
                                 matches.push(SearchMatch {
                                     block_idx,
                                     table_cell: Some((row, col)),
@@ -443,10 +444,12 @@ impl SearchState {
             && let BlockKind::Table(ref mut table) = block.kind
         {
             if let Some(cell) = table.get_cell_mut(row, col) {
-                let start = floor_char_boundary(cell, m.range.start);
-                let end = floor_char_boundary(cell, m.range.end).max(start);
+                let tree = InlineTextTree::parse_markdown(cell);
+                let visible = tree.visible_text();
+                let start = floor_char_boundary(&visible, m.range.start);
+                let end = floor_char_boundary(&visible, m.range.end).max(start);
                 let sanitized = replacement.replace('\n', " ");
-                cell.replace_range(start..end, &sanitized);
+                *cell = tree.replace_visible_range(start..end, &sanitized).tree.to_markdown();
             }
             block.title = InlineTextTree::plain(table.to_markdown());
             return;

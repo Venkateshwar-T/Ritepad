@@ -334,9 +334,9 @@ impl RitepadApp {
                                             let line = if self.doc.is_source_mode { block.title.visible_text() } else { block.to_markdown() };
                                             let receiver = self.block_layouts.get(idx).cloned();
                                             let src_cursor = if is_active {
-                                                if let BlockKind::Table(table) = &block.kind {
+                                                if matches!(block.kind, BlockKind::Table(_)) {
                                                     if let Some((r, c)) = self.doc.active_table_cell {
-                                                        Some(table.source_offset_for_cell(r, c, cursor_offset))
+                                                        Some(self.doc.table_cell_source_offset(idx, r, c, cursor_offset))
                                                     } else {
                                                         Some(0)
                                                     }

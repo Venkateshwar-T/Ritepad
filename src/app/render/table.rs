@@ -254,108 +254,30 @@ impl RitepadApp {
             None
         };
 
+        let link_refs = self.doc.link_reference_definitions();
+        let header_font = crate::theme::ui_font(FontWeight::MEDIUM);
+        let body_font = crate::theme::ui_font(FontWeight::NORMAL);
+
         let mut header_cells = Vec::new();
         for col in 0..col_count {
             let text = table.headers.get(col).cloned().unwrap_or_default();
             let align = table.alignments.get(col).copied().unwrap_or_default();
-            let is_focused = active_cell == Some((0, col));
-
-            let cell_receiver = self
-                .table_cell_layouts
-                .borrow_mut()
-                .entry((block_id, 0, col))
-                .or_insert_with(|| Rc::new(RefCell::new(None)))
-                .clone();
-
-            let text_align = table_align_to_gpui(align);
-
-            let font_size = px(17.0);
-            let line_height = px(27.2);
-            let header_font = crate::theme::ui_font(FontWeight::MEDIUM);
-
-            let cursor = if is_focused { Some(self.doc.cursor_offset) } else { None };
-            let mut cursor_color: Hsla = p.caret.into();
-            if !self.cursor_visible || !is_focused || self.search_state.is_open {
-                cursor_color.a = 0.0;
-            }
-
-            let runs = vec![TextRun {
-                len: text.len(),
-                font: header_font,
-                color: p.text_main.into(),
-                background_color: None,
-                underline: None,
-                strikethrough: None,
-            }];
-
-            let cell_selection = if self.search_state.is_open {
-                self.search_state
-                    .active_table_match
-                    .as_ref()
-                    .and_then(|(bi, mr, mc, rng)| (*bi == idx && *mr == 0 && *mc == col).then_some(rng.clone()))
-            } else {
-                None
-            };
-
-            let cell_element = BlockTextElement::new(
-                text.clone().into(),
-                runs,
-                font_size,
-                line_height,
-                text_align,
-                cursor,
-                cell_selection,
-                cursor_color,
-                p.selection.into(),
-                px(1.5),
-                vec![],
-                p.bg_code.into(),
-                Some(cell_receiver.clone()),
-            );
-
-            let mut cell_div = div()
-                .id(ElementId::Name(format!("th-cell-{}-{}", block_id.0, col).into()))
-                .px(px(10.0))
-                .py(px(8.0))
-                .min_h(px(42.0))
-                .flex_1()
-                .min_w(px(80.0))
-                .cursor_text()
-                .on_mouse_down(MouseButton::Left, cx.listener(move |this, event: &MouseDownEvent, _, cx| {
-                    cx.stop_propagation();
-                    this.search_state.has_focus = false;
-                    this.ime_marked_range = None;
-                    this.split_active_pane = SplitPane::RightRendered;
-                    let hit_offset = cell_receiver
-                        .borrow()
-                        .as_ref()
-                        .map(|l| l.index_for_mouse_position(event.position))
-                        .unwrap_or(0);
-                    this.doc.set_active_table_cell(idx, 0, col);
-                    this.doc.cursor_offset = hit_offset;
-                    this.cursor_blink_epoch = std::time::Instant::now();
-                    this.cursor_visible = true;
-                    this.preferred_x = None;
-                    cx.notify();
-                }))
-                .on_mouse_down(MouseButton::Right, cx.listener(move |this, _, _, cx| {
-                    cx.stop_propagation();
-                    this.split_active_pane = SplitPane::RightRendered;
-                    this.doc.set_active_table_cell(idx, 0, col);
-                    this.cursor_blink_epoch = std::time::Instant::now();
-                    this.cursor_visible = true;
-                    cx.notify();
-                }));
-
-            if col + 1 < col_count {
-                cell_div = cell_div.border_r_1().border_color(p.border);
-            }
-            if is_focused {
-                cell_div = cell_div.bg(p.caret.opacity(0.12));
-            }
-
-            cell_div = cell_div.child(cell_element);
-            header_cells.push(cell_div.into_any_element());
+            header_cells.push(self.render_table_cell(
+                TableCellRenderArgs {
+                    block_id,
+                    block_idx: idx,
+                    row: 0,
+                    col,
+                    col_count,
+                    raw_text: &text,
+                    align,
+                    base_font: header_font.clone(),
+                    is_focused: active_cell == Some((0, col)),
+                    link_refs: &link_refs,
+                },
+                p,
+                cx,
+            ));
         }
 
         // Add column button on right edge of header (only visible when table is focused)
@@ -403,104 +325,22 @@ impl RitepadApp {
             for col in 0..col_count {
                 let text = row.get(col).cloned().unwrap_or_default();
                 let align = table.alignments.get(col).copied().unwrap_or_default();
-                let is_focused = active_cell == Some((r, col));
-
-                let cell_receiver = self
-                    .table_cell_layouts
-                    .borrow_mut()
-                    .entry((block_id, r, col))
-                    .or_insert_with(|| Rc::new(RefCell::new(None)))
-                    .clone();
-
-                let text_align = table_align_to_gpui(align);
-
-                let font_size = px(17.0);
-                let line_height = px(27.2);
-                let body_font = crate::theme::ui_font(FontWeight::NORMAL);
-
-                let cursor = if is_focused { Some(self.doc.cursor_offset) } else { None };
-                let mut cursor_color: Hsla = p.caret.into();
-                if !self.cursor_visible || !is_focused || self.search_state.is_open {
-                    cursor_color.a = 0.0;
-                }
-
-                let runs = vec![TextRun {
-                    len: text.len(),
-                    font: body_font,
-                    color: p.text_main.into(),
-                    background_color: None,
-                    underline: None,
-                    strikethrough: None,
-                }];
-
-                let cell_selection = if self.search_state.is_open {
-                    self.search_state
-                        .active_table_match
-                        .as_ref()
-                        .and_then(|(bi, mr, mc, rng)| (*bi == idx && *mr == r && *mc == col).then_some(rng.clone()))
-                } else {
-                    None
-                };
-
-                let cell_element = BlockTextElement::new(
-                    text.clone().into(),
-                    runs,
-                    font_size,
-                    line_height,
-                    text_align,
-                    cursor,
-                    cell_selection,
-                    cursor_color,
-                    p.selection.into(),
-                    px(1.5),
-                    vec![],
-                    p.bg_code.into(),
-                    Some(cell_receiver.clone()),
-                );
-
-                let mut cell_div = div()
-                    .id(ElementId::Name(format!("td-cell-{}-{}-{}", block_id.0, r, col).into()))
-                    .px(px(10.0))
-                    .py(px(8.0))
-                    .min_h(px(42.0))
-                    .flex_1()
-                    .min_w(px(80.0))
-                    .cursor_text()
-                    .on_mouse_down(MouseButton::Left, cx.listener(move |this, event: &MouseDownEvent, _, cx| {
-                        cx.stop_propagation();
-                        this.search_state.has_focus = false;
-                        this.ime_marked_range = None;
-                        this.split_active_pane = SplitPane::RightRendered;
-                        let hit_offset = cell_receiver
-                            .borrow()
-                            .as_ref()
-                            .map(|l| l.index_for_mouse_position(event.position))
-                            .unwrap_or(0);
-                        this.doc.set_active_table_cell(idx, r, col);
-                        this.doc.cursor_offset = hit_offset;
-                        this.cursor_blink_epoch = std::time::Instant::now();
-                        this.cursor_visible = true;
-                        this.preferred_x = None;
-                        cx.notify();
-                    }))
-                    .on_mouse_down(MouseButton::Right, cx.listener(move |this, _, _, cx| {
-                        cx.stop_propagation();
-                        this.split_active_pane = SplitPane::RightRendered;
-                        this.doc.set_active_table_cell(idx, r, col);
-                        this.cursor_blink_epoch = std::time::Instant::now();
-                        this.cursor_visible = true;
-                        cx.notify();
-                    }));
-
-                if col + 1 < col_count {
-                    cell_div = cell_div.border_r_1().border_color(p.border);
-                }
-                if is_focused {
-                    cell_div = cell_div.bg(p.caret.opacity(0.12));
-                }
-
-                cell_div = cell_div.child(cell_element);
-                row_cells.push(cell_div.into_any_element());
+                row_cells.push(self.render_table_cell(
+                    TableCellRenderArgs {
+                        block_id,
+                        block_idx: idx,
+                        row: r,
+                        col,
+                        col_count,
+                        raw_text: &text,
+                        align,
+                        base_font: body_font.clone(),
+                        is_focused: active_cell == Some((r, col)),
+                        link_refs: &link_refs,
+                    },
+                    p,
+                    cx,
+                ));
             }
 
             // Only add col spacer if table is focused (balances header add_col_btn)
@@ -599,4 +439,156 @@ impl RitepadApp {
             .into_any_element()
     }
 
+    /// Renders a single rendered header or body table cell with inline Markdown formatting and cursor support.
+    fn render_table_cell(
+        &self,
+        args: TableCellRenderArgs<'_>,
+        p: &crate::theme::ThemePalette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let cell_receiver = self
+            .table_cell_layouts
+            .borrow_mut()
+            .entry((args.block_id, args.row, args.col))
+            .or_insert_with(|| Rc::new(RefCell::new(None)))
+            .clone();
+
+        let tree = crate::engine::inline::InlineTextTree::parse_markdown_with_link_references(
+            args.raw_text,
+            args.link_refs,
+        );
+        let visible_text = tree.visible_text();
+        let spans = tree.spans();
+        let inline_code_spans: Vec<std::ops::Range<usize>> = spans
+            .iter()
+            .filter(|s| s.style.code)
+            .map(|s| s.range.clone())
+            .collect();
+
+        let font_size = px(17.0);
+        let line_height = px(27.2);
+        let text_align = table_align_to_gpui(args.align);
+        let cursor = args.is_focused.then(|| self.doc.cursor_offset.min(visible_text.len()));
+        let mut cursor_color: Hsla = p.caret.into();
+        if !self.cursor_visible || !args.is_focused || self.search_state.is_open {
+            cursor_color.a = 0.0;
+        }
+
+        let runs = crate::ui::text_element::build_text_runs(
+            &visible_text,
+            &spans,
+            args.base_font,
+            crate::theme::mono_font(),
+            crate::ui::text_element::TextRunStyles {
+                text_color: p.text_main.into(),
+                code_color: p.text_code.into(),
+                link_color: p.text_link.into(),
+                underline_thickness: px(1.0),
+            },
+        );
+
+        let cell_selection = if self.search_state.is_open {
+            self.search_state
+                .active_table_match
+                .as_ref()
+                .and_then(|(bi, mr, mc, rng)| {
+                    (*bi == args.block_idx && *mr == args.row && *mc == args.col)
+                        .then_some(rng.clone())
+                })
+        } else {
+            None
+        };
+
+        let cell_element = BlockTextElement::new(
+            visible_text.into(),
+            runs,
+            font_size,
+            line_height,
+            text_align,
+            cursor,
+            cell_selection,
+            cursor_color,
+            p.selection.into(),
+            px(1.5),
+            inline_code_spans,
+            p.bg_code.into(),
+            Some(cell_receiver.clone()),
+        );
+
+        let cell_id = if args.row == 0 {
+            format!("th-cell-{}-{}", args.block_id.0, args.col)
+        } else {
+            format!("td-cell-{}-{}-{}", args.block_id.0, args.row, args.col)
+        };
+        let block_idx = args.block_idx;
+        let row = args.row;
+        let col = args.col;
+
+        let mut cell_div = div()
+            .id(ElementId::Name(cell_id.into()))
+            .px(px(10.0))
+            .py(px(8.0))
+            .min_h(px(42.0))
+            .flex_1()
+            .min_w(px(80.0))
+            .cursor_text()
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                    cx.stop_propagation();
+                    this.search_state.has_focus = false;
+                    this.ime_marked_range = None;
+                    this.split_active_pane = SplitPane::RightRendered;
+                    let hit_offset = cell_receiver
+                        .borrow()
+                        .as_ref()
+                        .map(|l| l.index_for_mouse_position(event.position))
+                        .unwrap_or(0);
+                    if event.modifiers.secondary()
+                        && this.check_and_open_table_cell_link(block_idx, row, col, hit_offset, cx)
+                    {
+                        return;
+                    }
+                    this.doc.set_active_table_cell(block_idx, row, col);
+                    this.doc.cursor_offset = hit_offset;
+                    this.cursor_blink_epoch = std::time::Instant::now();
+                    this.cursor_visible = true;
+                    this.preferred_x = None;
+                    cx.notify();
+                }),
+            )
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |this, _, _, cx| {
+                    cx.stop_propagation();
+                    this.split_active_pane = SplitPane::RightRendered;
+                    this.doc.set_active_table_cell(block_idx, row, col);
+                    this.cursor_blink_epoch = std::time::Instant::now();
+                    this.cursor_visible = true;
+                    cx.notify();
+                }),
+            );
+
+        if col + 1 < args.col_count {
+            cell_div = cell_div.border_r_1().border_color(p.border);
+        }
+        if args.is_focused {
+            cell_div = cell_div.bg(p.caret.opacity(0.12));
+        }
+
+        cell_div.child(cell_element).into_any_element()
+    }
+}
+
+struct TableCellRenderArgs<'a> {
+    block_id: crate::engine::state::BlockId,
+    block_idx: usize,
+    row: usize,
+    col: usize,
+    col_count: usize,
+    raw_text: &'a str,
+    align: crate::engine::table::TableAlign,
+    base_font: Font,
+    is_focused: bool,
+    link_refs: &'a crate::engine::link::LinkReferenceDefinitions,
 }

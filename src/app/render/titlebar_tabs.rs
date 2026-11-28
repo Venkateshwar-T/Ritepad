@@ -32,15 +32,6 @@ impl RitepadApp {
             .overflow_x_scroll()
             .gap(px(2.0))
             .pl_2()
-            .window_control_area(WindowControlArea::Drag)
-            .on_mouse_down(MouseButton::Left, |event, window, cx| {
-                if event.click_count >= 2 {
-                    crate::ui::titlebar::toggle_maximize_window(window);
-                } else {
-                    window.start_window_move();
-                }
-                cx.stop_propagation();
-            })
             .children(self.tab_manager.tabs.iter().enumerate().map(|(idx, tab)| {
                 let is_active = idx == self.tab_manager.active_tab_index;
                 let raw_title = tab.display_title();
@@ -175,6 +166,25 @@ impl RitepadApp {
                             ),
                     ),
             )
+            .child({
+                let drag_spacer = div()
+                    .id("tabs-strip-drag-spacer")
+                    .flex_1()
+                    .h_full()
+                    .window_control_area(WindowControlArea::Drag);
+                if cfg!(any(target_os = "linux", target_os = "freebsd")) {
+                    drag_spacer.on_mouse_down(MouseButton::Left, |event, window, cx| {
+                        if event.click_count >= 2 {
+                            crate::ui::titlebar::toggle_maximize_window(window);
+                        } else {
+                            window.start_window_move();
+                        }
+                        cx.stop_propagation();
+                    })
+                } else {
+                    drag_spacer
+                }
+            })
             .into_any_element()
     }
 
