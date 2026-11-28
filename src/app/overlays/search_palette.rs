@@ -246,6 +246,7 @@ impl RitepadApp {
                                         this.search_state.match_case = !this.search_state.match_case;
                                         this.search_state.active_match_index = 0;
                                         this.select_current_match();
+                                        this.save_app_settings();
                                         cx.notify();
                                     }))
                                     .child("Aa")
@@ -273,6 +274,7 @@ impl RitepadApp {
                                         this.search_state.whole_word = !this.search_state.whole_word;
                                         this.search_state.active_match_index = 0;
                                         this.select_current_match();
+                                        this.save_app_settings();
                                         cx.notify();
                                     }))
                                     .child("[W]")
@@ -300,6 +302,7 @@ impl RitepadApp {
                                         this.search_state.is_regex = !this.search_state.is_regex;
                                         this.search_state.active_match_index = 0;
                                         this.select_current_match();
+                                        this.save_app_settings();
                                         cx.notify();
                                     }))
                                     .child(".*")

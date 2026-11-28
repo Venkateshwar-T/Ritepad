@@ -204,6 +204,9 @@ impl Render for RitepadApp {
                     .update(cx, |this, cx| this.on_window_should_close(window, cx))
                     .unwrap_or(true)
             });
+            self._window_bounds_sub = Some(cx.observe_window_bounds(window, |this, window, _cx| {
+                this.persist_window_bounds(window);
+            }));
             self.close_guard_installed = true;
         }
 

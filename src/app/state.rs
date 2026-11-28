@@ -94,6 +94,9 @@ pub struct RitepadApp {
     pub menu_selected_index: Option<usize>,
     pub modal_selected_button: Option<usize>,
     pub about_scroll_handle: ScrollHandle,
+    pub settings: crate::app::settings::AppSettings,
+    pub default_apps_status: Option<String>,
+    pub _window_bounds_sub: Option<Subscription>,
     pub updater_state: crate::updater::UpdaterUiState,
     pub updater_manual_check: bool,
     pub updater_banner_epoch: u64,
@@ -103,28 +106,32 @@ pub struct RitepadApp {
 
 impl RitepadApp {
     pub fn new(cx: &mut Context<Self>) -> Self {
-        let sample_text = "# Free-Flow Editor\n\
-> A fast, lightweight block-based Markdown writing engine with complete free-flow editing.\n\n\
-## Live Markdown Triggers\n\
-- Type `# ` to create headings immediately.\n\
-- Type `> ` for blockquotes with vertical accent borders.\n\
-- Type `- ` or `* ` for bulleted lists.\n\
-- Type `1. ` for numbered ordered lists.\n\
-- Type ```` ``` ```` to create code blocks.\n\n\
-### Typography & Feel\n\
-- Drag text vertically across the window to auto-scroll smoothly\n\
-- Press Alt+A or Ctrl+A to select everything\n\
-- Double-click words or triple-click lines to select\n\
-- Minimalist warm monochrome editorial design\n\n\
-```rust\n\
-fn main() {\n    println!(\"Enjoy writing!\");\n}\n\
-```\n\n\
-*Supports italic*, **bold**, `inline code`, and ~~strikethrough~~ effortlessly.";
-
-        Self::new_with_doc(Document::new(sample_text), cx)
+        let settings = if cfg!(test) {
+            crate::app::settings::AppSettings::default()
+        } else {
+            crate::app::settings::load_settings()
+        };
+        let mut doc = Document::new_markdown("");
+        if settings.default_editor_mode == crate::app::settings::PersistedEditorMode::Source {
+            doc.switch_to_source_mode();
+        }
+        Self::new_with_doc_and_settings(doc, settings, cx)
     }
 
     pub fn new_with_doc(doc: Document, cx: &mut Context<Self>) -> Self {
+        let settings = if cfg!(test) {
+            crate::app::settings::AppSettings::default()
+        } else {
+            crate::app::settings::load_settings()
+        };
+        Self::new_with_doc_and_settings(doc, settings, cx)
+    }
+
+    pub fn new_with_doc_and_settings(
+        doc: Document,
+        settings: crate::app::settings::AppSettings,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let blink_task = cx.spawn(async |this: WeakEntity<RitepadApp>, cx: &mut AsyncApp| {
             let mut next_delay = std::time::Duration::from_millis(500);
             loop {
@@ -162,16 +169,28 @@ fn main() {\n    println!(\"Enjoy writing!\");\n}\n\
             }
         });
 
-        let initial_mode = if doc.is_source_mode {
-            EditorMode::Source
+        let initial_mode = if doc.kind == DocumentKind::Markdown {
+            if doc.is_source_mode {
+                EditorMode::Source
+            } else if settings.default_editor_mode == crate::app::settings::PersistedEditorMode::Split {
+                EditorMode::Split
+            } else {
+                EditorMode::Rendered
+            }
         } else {
             EditorMode::Rendered
         };
-        let tab_manager = crate::app::tabs::TabManager::new_with_doc("Untitled".into(), doc.clone());
+        let mut tab_manager = crate::app::tabs::TabManager::new_with_doc("Untitled".into(), doc.clone());
+        tab_manager.active_tab_mut().editor_mode = initial_mode;
+
+        let mut search_state = crate::app::search::SearchState::new();
+        search_state.match_case = settings.search_match_case;
+        search_state.whole_word = settings.search_whole_word;
+        search_state.is_regex = settings.search_is_regex;
 
         let mut app = Self {
             mode: initial_mode,
-            theme: ThemeMode::Light,
+            theme: settings.theme.into(),
             active_menu: ActiveMenu::None,
             active_modal: ActiveModal::None,
             current_file: None,
@@ -196,11 +215,11 @@ fn main() {\n    println!(\"Enjoy writing!\");\n}\n\
             cursor_blink_epoch: std::time::Instant::now(),
             cursor_visible: true,
             _blink_task: Some(blink_task),
-            source_font_size: 16.0,
-            view_mode: ViewMode::Compact,
-            is_pinned: false,
+            source_font_size: settings.source_font_size,
+            view_mode: settings.view_mode.into(),
+            is_pinned: settings.is_pinned,
             tab_manager,
-            search_state: crate::app::search::SearchState::new(),
+            search_state,
             search_query_layout: Rc::new(RefCell::new(None)),
             search_replace_layout: Rc::new(RefCell::new(None)),
             search_hovered_tooltip: None,
@@ -216,6 +235,9 @@ fn main() {\n    println!(\"Enjoy writing!\");\n}\n\
             menu_selected_index: None,
             modal_selected_button: None,
             about_scroll_handle: ScrollHandle::new(),
+            settings,
+            default_apps_status: None,
+            _window_bounds_sub: None,
             updater_state: crate::updater::UpdaterUiState::Idle,
             updater_manual_check: false,
             updater_banner_epoch: 0,
@@ -432,6 +454,29 @@ fn main() {\n    println!(\"Enjoy writing!\");\n}\n\
         }
     }
 
+    /// Synchronizes current user preferences into `self.settings` and writes them atomically to disk.
+    pub(crate) fn save_app_settings(&mut self) {
+        self.settings.theme = self.theme.into();
+        self.settings.view_mode = self.view_mode.into();
+        self.settings.source_font_size = self.source_font_size;
+        self.settings.is_pinned = self.is_pinned;
+        self.settings.search_match_case = self.search_state.match_case;
+        self.settings.search_whole_word = self.search_state.whole_word;
+        self.settings.search_is_regex = self.search_state.is_regex;
+        if !cfg!(test) {
+            let _ = crate::app::settings::save_settings(&self.settings);
+        }
+    }
+
+    /// Persists updated window position/size/maximized state when changed.
+    pub(crate) fn persist_window_bounds(&mut self, window: &Window) {
+        let persisted = crate::app::settings::window_bounds_to_persisted(window.window_bounds());
+        if self.settings.window_bounds != Some(persisted) {
+            self.settings.window_bounds = Some(persisted);
+            self.save_app_settings();
+        }
+    }
+
     /// Switches editor to Source mode (raw markdown line-by-line editing).
     pub fn switch_to_source_mode(&mut self) {
         if self.mode == EditorMode::Source {
@@ -439,6 +484,8 @@ fn main() {\n    println!(\"Enjoy writing!\");\n}\n\
         }
         self.doc.switch_to_source_mode();
         self.mode = EditorMode::Source;
+        self.settings.default_editor_mode = EditorMode::Source.into();
+        self.save_app_settings();
         self.block_layouts.clear();
         self.split_rendered_layouts.clear();
         self.cached_block_heights.borrow_mut().clear();
@@ -456,6 +503,8 @@ fn main() {\n    println!(\"Enjoy writing!\");\n}\n\
             self.doc.switch_to_rendered_mode();
         }
         self.mode = EditorMode::Rendered;
+        self.settings.default_editor_mode = EditorMode::Rendered.into();
+        self.save_app_settings();
         self.block_layouts.clear();
         self.split_rendered_layouts.clear();
         self.cached_block_heights.borrow_mut().clear();
@@ -473,6 +522,8 @@ fn main() {\n    println!(\"Enjoy writing!\");\n}\n\
             self.doc.switch_to_rendered_mode();
         }
         self.mode = EditorMode::Split;
+        self.settings.default_editor_mode = EditorMode::Split.into();
+        self.save_app_settings();
         self.block_layouts.clear();
         self.split_rendered_layouts.clear();
         self.cached_block_heights.borrow_mut().clear();
@@ -816,6 +867,7 @@ fn main() {\n    println!(\"Enjoy writing!\");\n}\n\
         self.pending_close_window_handle = None;
         self.skipped_close_tab_ids.clear();
         self.modal_selected_button = None;
+        self.default_apps_status = None;
     }
 
     /// Deletes the currently selected cross-block text range if any exists.

@@ -450,13 +450,20 @@ impl RitepadApp {
                 ActiveModal::FontSize => match key {
                     "left" | "down" | "-" if self.source_font_size > 10.0 => {
                         self.source_font_size -= 1.0;
+                        self.save_app_settings();
                     }
                     "right" | "up" | "=" if self.source_font_size < 36.0 => {
                         self.source_font_size += 1.0;
+                        self.save_app_settings();
                     }
                     "enter" => self.dismiss_modal(),
                     _ => {}
                 },
+                ActiveModal::DefaultApps => {
+                    if key == "enter" {
+                        self.dismiss_modal();
+                    }
+                }
                 ActiveModal::About | ActiveModal::Help => {
                     let delta_y: Option<f32> = match key {
                         "enter" => {
@@ -575,6 +582,7 @@ impl RitepadApp {
                         self.search_state.match_case = !self.search_state.match_case;
                         self.search_state.active_match_index = 0;
                         self.select_current_match();
+                        self.save_app_settings();
                         cx.notify();
                         return;
                     }
@@ -582,6 +590,7 @@ impl RitepadApp {
                         self.search_state.whole_word = !self.search_state.whole_word;
                         self.search_state.active_match_index = 0;
                         self.select_current_match();
+                        self.save_app_settings();
                         cx.notify();
                         return;
                     }
@@ -589,6 +598,7 @@ impl RitepadApp {
                         self.search_state.is_regex = !self.search_state.is_regex;
                         self.search_state.active_match_index = 0;
                         self.select_current_match();
+                        self.save_app_settings();
                         cx.notify();
                         return;
                     }

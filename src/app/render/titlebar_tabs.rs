@@ -191,6 +191,7 @@ impl RitepadApp {
                 |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
                     this.is_pinned = !this.is_pinned;
                     crate::ui::titlebar::set_window_always_on_top(window, this.is_pinned);
+                    this.save_app_settings();
                     cx.notify();
                 },
                 |this: &mut Self, hovered: bool, cx: &mut Context<Self>| {

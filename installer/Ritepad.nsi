@@ -61,6 +61,50 @@ Section "${APP_NAME}" SecMain
   WriteRegDWORD HKCU "${UNINSTALL_KEY}" "NoModify" 1
   WriteRegDWORD HKCU "${UNINSTALL_KEY}" "NoRepair" 1
 
+  ; Register ProgID, Open With entries, and Windows Settings Default Apps Capabilities (HKCU)
+  WriteRegStr HKCU "Software\Classes\Ritepad.Document" "" "Ritepad Document"
+  WriteRegStr HKCU "Software\Classes\Ritepad.Document\DefaultIcon" "" "$INSTDIR\${EXE_NAME},0"
+  WriteRegStr HKCU "Software\Classes\Ritepad.Document\shell\open\command" "" '"$INSTDIR\${EXE_NAME}" "%1"'
+
+  WriteRegStr HKCU "Software\Classes\Applications\${EXE_NAME}" "FriendlyAppName" "${APP_NAME}"
+  WriteRegStr HKCU "Software\Classes\Applications\${EXE_NAME}\shell\open\command" "" '"$INSTDIR\${EXE_NAME}" "%1"'
+  WriteRegStr HKCU "Software\Classes\Applications\${EXE_NAME}\SupportedTypes" ".md" ""
+  WriteRegStr HKCU "Software\Classes\Applications\${EXE_NAME}\SupportedTypes" ".markdown" ""
+  WriteRegStr HKCU "Software\Classes\Applications\${EXE_NAME}\SupportedTypes" ".txt" ""
+  WriteRegStr HKCU "Software\Classes\Applications\${EXE_NAME}\SupportedTypes" ".json" ""
+  WriteRegStr HKCU "Software\Classes\Applications\${EXE_NAME}\SupportedTypes" ".rs" ""
+  WriteRegStr HKCU "Software\Classes\Applications\${EXE_NAME}\SupportedTypes" ".py" ""
+  WriteRegStr HKCU "Software\Classes\Applications\${EXE_NAME}\SupportedTypes" ".js" ""
+  WriteRegStr HKCU "Software\Classes\Applications\${EXE_NAME}\SupportedTypes" ".ts" ""
+  WriteRegStr HKCU "Software\Classes\Applications\${EXE_NAME}\SupportedTypes" ".jsx" ""
+  WriteRegStr HKCU "Software\Classes\Applications\${EXE_NAME}\SupportedTypes" ".tsx" ""
+  WriteRegStr HKCU "Software\Classes\Applications\${EXE_NAME}\SupportedTypes" ".html" ""
+  WriteRegStr HKCU "Software\Classes\Applications\${EXE_NAME}\SupportedTypes" ".css" ""
+  WriteRegStr HKCU "Software\Classes\Applications\${EXE_NAME}\SupportedTypes" ".cpp" ""
+  WriteRegStr HKCU "Software\Classes\Applications\${EXE_NAME}\SupportedTypes" ".c" ""
+  WriteRegStr HKCU "Software\Classes\Applications\${EXE_NAME}\SupportedTypes" ".h" ""
+  WriteRegStr HKCU "Software\Classes\Applications\${EXE_NAME}\SupportedTypes" ".hpp" ""
+  WriteRegStr HKCU "Software\Classes\Applications\${EXE_NAME}\SupportedTypes" ".java" ""
+  WriteRegStr HKCU "Software\Classes\Applications\${EXE_NAME}\SupportedTypes" ".go" ""
+  WriteRegStr HKCU "Software\Classes\Applications\${EXE_NAME}\SupportedTypes" ".cs" ""
+  WriteRegStr HKCU "Software\Classes\Applications\${EXE_NAME}\SupportedTypes" ".sql" ""
+  WriteRegStr HKCU "Software\Classes\Applications\${EXE_NAME}\SupportedTypes" ".sh" ""
+
+  WriteRegStr HKCU "Software\Classes\.md\OpenWithProgids" "Ritepad.Document" ""
+  WriteRegStr HKCU "Software\Classes\.markdown\OpenWithProgids" "Ritepad.Document" ""
+  WriteRegStr HKCU "Software\Classes\.txt\OpenWithProgids" "Ritepad.Document" ""
+  WriteRegStr HKCU "Software\Classes\.json\OpenWithProgids" "Ritepad.Document" ""
+
+  WriteRegStr HKCU "Software\${APP_NAME}\Capabilities" "ApplicationName" "${APP_NAME}"
+  WriteRegStr HKCU "Software\${APP_NAME}\Capabilities" "ApplicationDescription" "Fast, lightweight Markdown, JSON and code editor"
+  WriteRegStr HKCU "Software\${APP_NAME}\Capabilities\FileAssociations" ".md" "Ritepad.Document"
+  WriteRegStr HKCU "Software\${APP_NAME}\Capabilities\FileAssociations" ".markdown" "Ritepad.Document"
+  WriteRegStr HKCU "Software\${APP_NAME}\Capabilities\FileAssociations" ".txt" "Ritepad.Document"
+  WriteRegStr HKCU "Software\${APP_NAME}\Capabilities\FileAssociations" ".json" "Ritepad.Document"
+  WriteRegStr HKCU "Software\RegisteredApplications" "${APP_NAME}" "Software\${APP_NAME}\Capabilities"
+
+  System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
+
   WriteUninstaller "$INSTDIR\Uninstall.exe"
 
   CreateDirectory "$SMPROGRAMS\${APP_NAME}"
@@ -94,4 +138,13 @@ Section "Uninstall"
 
   DeleteRegKey HKCU "${UNINSTALL_KEY}"
   DeleteRegKey HKCU "Software\${APP_NAME}"
+  DeleteRegKey HKCU "Software\Classes\Ritepad.Document"
+  DeleteRegKey HKCU "Software\Classes\Applications\${EXE_NAME}"
+  DeleteRegValue HKCU "Software\Classes\.md\OpenWithProgids" "Ritepad.Document"
+  DeleteRegValue HKCU "Software\Classes\.markdown\OpenWithProgids" "Ritepad.Document"
+  DeleteRegValue HKCU "Software\Classes\.txt\OpenWithProgids" "Ritepad.Document"
+  DeleteRegValue HKCU "Software\Classes\.json\OpenWithProgids" "Ritepad.Document"
+  DeleteRegValue HKCU "Software\RegisteredApplications" "${APP_NAME}"
+
+  System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
 SectionEnd

@@ -70,13 +70,23 @@ impl RitepadApp {
     /// Opens a fresh untitled tab of `kind` without disturbing unsaved edits in existing tabs.
     pub fn new_document_tab(&mut self, kind: DocumentKind) {
         self.sync_active_tab_to_manager();
+        let default_mode: EditorMode = self.settings.default_editor_mode.into();
         let doc = match kind {
-            DocumentKind::Markdown => Document::new_markdown(""),
+            DocumentKind::Markdown => {
+                let mut md = Document::new_markdown("");
+                if default_mode == EditorMode::Source {
+                    md.switch_to_source_mode();
+                }
+                md
+            }
             DocumentKind::PlainText => Document::new_plain_text(""),
             DocumentKind::Json => Document::new_json("{}"),
             DocumentKind::Code(lang) => Document::new_code("", lang),
         };
-        self.tab_manager.open_tab("Untitled".into(), None, doc);
+        let tab_idx = self.tab_manager.open_tab("Untitled".into(), None, doc);
+        if kind == DocumentKind::Markdown && default_mode == EditorMode::Split {
+            self.tab_manager.tabs[tab_idx].editor_mode = EditorMode::Split;
+        }
         self.load_active_tab_from_manager(false);
         self.status_message = Some(format!("New {} tab", kind.display_name()));
     }
@@ -112,7 +122,9 @@ impl RitepadApp {
 
     /// Intercepts window close requests, returning whether close is allowed.
     /// If any open tab has unsaved modifications, cancels close and shows the confirmation dialog.
-    pub fn on_window_should_close(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> bool {
+    pub fn on_window_should_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        self.persist_window_bounds(window);
+        self.save_app_settings();
         self.sync_active_tab_to_manager();
         self.skipped_close_tab_ids.clear();
 
@@ -369,6 +381,13 @@ impl RitepadApp {
         Ok(doc)
     }
 
+    /// Opens a file passed via CLI arguments or OS Finder/Explorer events during or after startup.
+    pub fn open_url_or_path(&mut self, raw: &str, cx: &mut Context<Self>) {
+        if let Some(path) = crate::app::file_assoc::decode_open_target(raw) {
+            self.open_path_on_startup(path, cx);
+        }
+    }
+
     /// Opens a file passed via CLI arguments during application startup.
     pub fn open_path_on_startup(&mut self, path: std::path::PathBuf, cx: &mut Context<Self>) {
         let preferred_mode = self.mode;
@@ -378,6 +397,17 @@ impl RitepadApp {
                     .file_name()
                     .map(|s| s.to_string_lossy().into_owned())
                     .unwrap_or_else(|| "Untitled".to_string());
+                let resolved_mode = if doc.kind == DocumentKind::Markdown {
+                    if doc.is_source_mode {
+                        EditorMode::Source
+                    } else if preferred_mode == EditorMode::Split {
+                        EditorMode::Split
+                    } else {
+                        EditorMode::Rendered
+                    }
+                } else {
+                    EditorMode::Rendered
+                };
                 if self.tab_manager.tabs.len() == 1
                     && self.current_file.is_none()
                     && self.doc.is_empty()
@@ -387,14 +417,11 @@ impl RitepadApp {
                     tab.doc = doc;
                     tab.title = title;
                     tab.file_path = Some(path.clone());
-                    tab.editor_mode = if tab.doc.is_source_mode {
-                        EditorMode::Source
-                    } else {
-                        EditorMode::Rendered
-                    };
+                    tab.editor_mode = resolved_mode;
                 } else {
                     self.sync_active_tab_to_manager();
-                    self.tab_manager.open_tab(title, Some(path.clone()), doc);
+                    let tab_idx = self.tab_manager.open_tab(title, Some(path.clone()), doc);
+                    self.tab_manager.tabs[tab_idx].editor_mode = resolved_mode;
                 }
                 self.load_active_tab_from_manager(false);
                 self.status_message = Some(format!("Opened {}", path.display()));

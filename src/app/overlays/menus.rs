@@ -180,6 +180,7 @@ impl RitepadApp {
                                 ThemeMode::Light => ThemeMode::Dark,
                                 ThemeMode::Dark => ThemeMode::Light,
                             };
+                            this.save_app_settings();
                             this.active_menu = ActiveMenu::None;
                             cx.notify();
                         })),
@@ -188,11 +189,18 @@ impl RitepadApp {
                                 ViewMode::Compact => ViewMode::FullWidth,
                                 ViewMode::FullWidth => ViewMode::Compact,
                             };
+                            this.save_app_settings();
                             this.active_menu = ActiveMenu::None;
                             cx.notify();
                         })),
                         (font_str, None, Box::new(|this, cx| {
                             this.active_modal = ActiveModal::FontSize;
+                            this.active_menu = ActiveMenu::None;
+                            cx.notify();
+                        })),
+                        ("Default File Associations...".to_string(), None, Box::new(|this, cx| {
+                            this.default_apps_status = None;
+                            this.active_modal = ActiveModal::DefaultApps;
                             this.active_menu = ActiveMenu::None;
                             cx.notify();
                         })),

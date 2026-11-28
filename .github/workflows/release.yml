@@ -181,6 +181,87 @@ jobs:
             <string>11.0</string>
             <key>NSHighResolutionCapable</key>
             <true/>
+            <key>UTImportedTypeDeclarations</key>
+            <array>
+              <dict>
+                <key>UTTypeIdentifier</key>
+                <string>net.daringfireball.markdown</string>
+                <key>UTTypeDescription</key>
+                <string>Markdown Document</string>
+                <key>UTTypeConformsTo</key>
+                <array>
+                  <string>public.plain-text</string>
+                </array>
+                <key>UTTypeTagSpecification</key>
+                <dict>
+                  <key>public.filename-extension</key>
+                  <array>
+                    <string>md</string>
+                    <string>markdown</string>
+                  </array>
+                </dict>
+              </dict>
+            </array>
+            <key>CFBundleDocumentTypes</key>
+            <array>
+              <dict>
+                <key>CFBundleTypeName</key>
+                <string>Markdown Document</string>
+                <key>CFBundleTypeRole</key>
+                <string>Editor</string>
+                <key>LSHandlerRank</key>
+                <string>Alternate</string>
+                <key>CFBundleTypeIconFile</key>
+                <string>AppIcon</string>
+                <key>LSItemContentTypes</key>
+                <array>
+                  <string>net.daringfireball.markdown</string>
+                </array>
+                <key>CFBundleTypeExtensions</key>
+                <array>
+                  <string>md</string>
+                  <string>markdown</string>
+                </array>
+              </dict>
+              <dict>
+                <key>CFBundleTypeName</key>
+                <string>Text and Code Document</string>
+                <key>CFBundleTypeRole</key>
+                <string>Editor</string>
+                <key>LSHandlerRank</key>
+                <string>Alternate</string>
+                <key>CFBundleTypeIconFile</key>
+                <string>AppIcon</string>
+                <key>LSItemContentTypes</key>
+                <array>
+                  <string>public.plain-text</string>
+                  <string>public.json</string>
+                  <string>public.source-code</string>
+                </array>
+                <key>CFBundleTypeExtensions</key>
+                <array>
+                  <string>txt</string>
+                  <string>json</string>
+                  <string>rs</string>
+                  <string>py</string>
+                  <string>js</string>
+                  <string>ts</string>
+                  <string>jsx</string>
+                  <string>tsx</string>
+                  <string>html</string>
+                  <string>css</string>
+                  <string>cpp</string>
+                  <string>c</string>
+                  <string>h</string>
+                  <string>hpp</string>
+                  <string>java</string>
+                  <string>go</string>
+                  <string>cs</string>
+                  <string>sql</string>
+                  <string>sh</string>
+                </array>
+              </dict>
+            </array>
           </dict>
           </plist>
           EOF
@@ -259,6 +340,7 @@ jobs:
           Icon=ritepad
           Terminal=false
           Categories=Utility;TextEditor;Development;
+          MimeType=text/markdown;text/x-markdown;text/plain;application/json;text/x-csrc;text/x-c++src;text/x-python;text/rust;application/javascript;text/html;text/css;application/sql;application/x-shellscript;
           EOF
           tar -C "$TAR_STAGE" -czf target/Ritepad-linux-x86_64.tar.gz .
 
@@ -266,7 +348,7 @@ jobs:
           mkdir -p "$DEB_ROOT/DEBIAN" "$DEB_ROOT/usr/bin" "$DEB_ROOT/usr/share/applications" "$DEB_ROOT/usr/share/icons/hicolor/256x256/apps"
           cp "$BIN" "$DEB_ROOT/usr/bin/Ritepad"
           chmod 755 "$DEB_ROOT/usr/bin/Ritepad"
-          cp "$TAR_STAGE/ritepad.desktop" "$DEB_ROOT/usr/share/applications/ritepad.desktop"
+          sed 's|^Exec=Ritepad %F$|Exec=/usr/bin/Ritepad %F|' "$TAR_STAGE/ritepad.desktop" > "$DEB_ROOT/usr/share/applications/ritepad.desktop"
           cp assets/app-icon.png "$DEB_ROOT/usr/share/icons/hicolor/256x256/apps/ritepad.png"
           cat > "$DEB_ROOT/DEBIAN/control" <<EOF
           Package: ritepad
@@ -277,6 +359,14 @@ jobs:
           Maintainer: Ritepad Contributors
           Description: Lightweight, modern Markdown, JSON and code editor built with Rust and GPUI
           EOF
+          printf '%s\n' \
+            '#!/bin/sh' \
+            'set -e' \
+            'if command -v update-desktop-database >/dev/null 2>&1; then' \
+            '  update-desktop-database -q /usr/share/applications || true' \
+            'fi' > "$DEB_ROOT/DEBIAN/postinst"
+          cp "$DEB_ROOT/DEBIAN/postinst" "$DEB_ROOT/DEBIAN/postrm"
+          chmod 755 "$DEB_ROOT/DEBIAN/postinst" "$DEB_ROOT/DEBIAN/postrm"
           dpkg-deb --build "$DEB_ROOT" target/Ritepad-linux-x86_64.deb
 
           ls -lh target/Ritepad-linux-x86_64.*
