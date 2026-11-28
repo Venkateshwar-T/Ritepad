@@ -1,8 +1,8 @@
 1 ICON "assets/app-icon.ico"
 
 1 VERSIONINFO
-FILEVERSION 0,1,3,0
-PRODUCTVERSION 0,1,3,0
+FILEVERSION 0,1,4,0
+PRODUCTVERSION 0,1,4,0
 FILEFLAGSMASK 0x3fL
 FILEFLAGS 0x0L
 FILEOS 0x40004L
@@ -15,8 +15,8 @@ BEGIN
         BEGIN
             VALUE "FileDescription", "Ritepad"
             VALUE "ProductName", "Ritepad"
-            VALUE "ProductVersion", "0.1.3"
-            VALUE "FileVersion", "0.1.3"
+            VALUE "ProductVersion", "0.1.4"
+            VALUE "FileVersion", "0.1.4"
             VALUE "InternalName", "Ritepad"
             VALUE "OriginalFilename", "Ritepad.exe"
             VALUE "LegalCopyright", "Copyright (c) 2026 Ritepad Contributors"

@@ -2,7 +2,7 @@ Unicode True
 !include "MUI2.nsh"
 
 !ifndef VERSION
-  !define VERSION "0.1.3"
+  !define VERSION "0.1.4"
 !endif
 
 !define APP_NAME "Ritepad"
