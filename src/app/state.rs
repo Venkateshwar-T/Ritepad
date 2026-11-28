@@ -111,11 +111,7 @@ impl RitepadApp {
         } else {
             crate::app::settings::load_settings()
         };
-        let mut doc = Document::new_markdown("");
-        if settings.default_editor_mode == crate::app::settings::PersistedEditorMode::Source {
-            doc.switch_to_source_mode();
-        }
-        Self::new_with_doc_and_settings(doc, settings, cx)
+        Self::new_with_doc_and_settings(Document::new_plain_text(""), settings, cx)
     }
 
     pub fn new_with_doc(doc: Document, cx: &mut Context<Self>) -> Self {

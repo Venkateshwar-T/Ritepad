@@ -213,10 +213,16 @@ impl Render for RitepadApp {
         let doc_name = if let Some(ref path) = self.current_file {
             path.file_name()
                 .and_then(|n| n.to_str())
-                .unwrap_or("Untitled.md")
+                .unwrap_or("Untitled")
                 .to_string()
         } else {
-            "Untitled.md".to_string()
+            match self.doc.kind {
+                crate::engine::state::DocumentKind::Markdown => "Untitled.md",
+                crate::engine::state::DocumentKind::PlainText => "Untitled.txt",
+                crate::engine::state::DocumentKind::Json => "Untitled.json",
+                crate::engine::state::DocumentKind::Code(_) => "Untitled",
+            }
+            .to_string()
         };
 
         let window_title = format!("{} — Ritepad", doc_name);
